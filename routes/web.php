@@ -5,6 +5,7 @@ use App\Http\Controllers\AttachmentController;
 use App\Http\Controllers\Auth\AuthController;
 use App\Http\Controllers\ContextController;
 use App\Livewire\Admin\AdminWorkspace;
+use App\Livewire\Admin\AutomationStudio;
 use App\Livewire\Admin\WorkflowBuilder;
 use App\Livewire\Analytics\AnalyticsDashboard;
 use App\Livewire\Approvals\ApprovalsInbox;
@@ -71,9 +72,11 @@ Route::middleware('auth')->group(function () {
     // Administration
     Route::get('/admin', AdminWorkspace::class)->name('admin.index');
     Route::get('/admin/workflows', WorkflowBuilder::class)->name('admin.workflows');
+    Route::get('/admin/automations', AutomationStudio::class)->name('admin.automations');
 
-    // Private authorized attachment downloads
+    // Private authorized attachment downloads & previews
     Route::get('/attachments/ticket/{attachment}', [AttachmentController::class, 'downloadTicketAttachment'])->name('attachments.ticket.download');
+    Route::get('/attachments/ticket/{attachment}/preview', [AttachmentController::class, 'previewTicketAttachment'])->name('attachments.ticket.preview');
     Route::get('/attachments/release/{attachment}', [AttachmentController::class, 'downloadReleaseAttachment'])->name('attachments.release.download');
     Route::get('/attachments/chat/{attachment}', [AttachmentController::class, 'downloadChatAttachment'])->name('attachments.chat.download');
 });

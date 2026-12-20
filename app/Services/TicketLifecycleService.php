@@ -16,7 +16,8 @@ class TicketLifecycleService
 {
     public function __construct(
         private WorkflowEngineService $workflowEngine,
-        private NotificationDispatcher $notifications
+        private NotificationDispatcher $notifications,
+        private AutomationEngineService $automations
     ) {}
 
     public function createTicket(User $actor, array $data, bool $asDraft = false): Ticket
@@ -65,6 +66,7 @@ class TicketLifecycleService
 
             if (! $asDraft) {
                 $this->applyRaiseWorkflow($ticket, $actor);
+                $this->automations->dispatch('ticket_created', $ticket);
             }
 
             AuditLogger::log('ticket.created', Ticket::class, $ticket->id, null, [
@@ -171,6 +173,7 @@ class TicketLifecycleService
             ]);
 
             $this->notifications->ticketAssigned($locked, $developer);
+            $this->automations->dispatch('ticket_assigned', $locked);
 
             return $locked->fresh();
         });
@@ -381,6 +384,7 @@ class TicketLifecycleService
             ]);
 
             $this->notifications->ticketResolved($locked);
+            $this->automations->dispatch('ticket_resolved', $locked);
 
             return $locked->fresh();
         });
@@ -429,6 +433,7 @@ class TicketLifecycleService
                 ]);
 
                 $this->notifications->ticketReopened($locked, (string) $comment);
+                $this->automations->dispatch('ticket_reopened', $locked);
             }
 
             return $locked->fresh();

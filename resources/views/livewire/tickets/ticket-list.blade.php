@@ -78,8 +78,20 @@
                         <option value="{{ $u->id }}">{{ $u->name }}</option>
                     @endforeach
                 </select>
-                <input wire:model.live="dateFrom" type="date" class="bv-input w-36 py-1 text-xs" title="From date">
-                <input wire:model.live="dateTo" type="date" class="bv-input w-36 py-1 text-xs" title="To date">
+                <div class="flex items-center gap-1.5">
+                    <span class="text-[11px] text-bv-subtle">From</span>
+                    <input wire:model.live="dateFrom" type="date" class="bv-input w-36 py-1 text-xs" title="From date">
+                </div>
+                <div class="flex items-center gap-1.5">
+                    <span class="text-[11px] text-bv-subtle">To</span>
+                    <input wire:model.live="dateTo" type="date" class="bv-input w-36 py-1 text-xs" title="To date">
+                </div>
+                <label class="inline-flex items-center gap-1 text-[11px] text-bv-muted cursor-pointer">
+                    <input type="checkbox" wire:model.live="onlyBookmarked" class="rounded border-bv-border text-bv-accent"> Bookmarked
+                </label>
+                <label class="inline-flex items-center gap-1 text-[11px] text-bv-muted cursor-pointer">
+                    <input type="checkbox" wire:model.live="onlyWatched" class="rounded border-bv-border text-bv-accent"> Watching
+                </label>
                 <button wire:click="clearFilters" class="text-[11px] text-bv-subtle hover:text-bv-text">Reset</button>
             </div>
 
@@ -99,12 +111,52 @@
         </div>
     </div>
 
-    {{-- Compact Ticket Table --}}
-    <div class="bv-card overflow-hidden">
+    @if(!empty($selectedIds))
+        <div class="bv-card px-3.5 py-2 flex flex-wrap items-center justify-between gap-2 bg-bv-accent-soft/50 border-bv-accent/40 text-xs">
+            <span class="font-medium text-bv-text">{{ count($selectedIds) }} selected</span>
+            <div class="flex items-center gap-2">
+                @scopedcan('ticket.pick')
+                    <button wire:click="bulkPick" class="bv-btn-secondary py-1">Bulk Pick</button>
+                @endscopedcan
+                @scopedcan('ticket.reverify')
+                    <button wire:click="bulkClose" class="bv-btn-primary py-1">Bulk Verify &amp; Close</button>
+                @endscopedcan
+                <button wire:click="$set('selectedIds', [])" class="text-bv-subtle hover:text-bv-text">Clear</button>
+            </div>
+        </div>
+    @endif
+
+    {{-- Mobile Card List --}}
+    <div class="md:hidden space-y-2.5">
+        @forelse($tickets as $t)
+            <a href="{{ route('tickets.show', $t) }}" class="bv-card p-3.5 block space-y-2">
+                <div class="flex items-center justify-between gap-2">
+                    <span class="font-mono text-xs font-semibold text-bv-accent">{{ $t->ticket_no }}</span>
+                    <div class="flex items-center gap-1.5">
+                        <x-severity-badge :severity="$t->severity" />
+                        <x-status-badge :status="$t->status" />
+                    </div>
+                </div>
+                <p class="text-xs font-medium text-bv-text line-clamp-2">{{ $t->title }}</p>
+                <div class="flex items-center justify-between text-[11px] text-bv-subtle">
+                    <span>{{ $t->project->code }} &middot; {{ $t->module?->name }}</span>
+                    <span>{{ $t->assignee?->name ?? 'Unassigned' }}</span>
+                </div>
+            </a>
+        @empty
+            <div class="bv-card">
+                <x-empty-state icon="ticket" title="No matching tickets" description="Try adjusting your filters or raise a new bug ticket." />
+            </div>
+        @endforelse
+    </div>
+
+    {{-- Compact Ticket Table (Desktop) --}}
+    <div class="hidden md:block bv-card overflow-hidden">
         <div class="overflow-x-auto">
             <table class="w-full">
                 <thead>
                     <tr>
+                        <th class="bv-table-th w-8"></th>
                         <th class="bv-table-th">Ticket</th>
                         <th class="bv-table-th">Title &amp; Module</th>
                         <th class="bv-table-th">Status</th>
@@ -117,6 +169,9 @@
                 <tbody>
                     @forelse($tickets as $t)
                         <tr class="hover:bg-bv-elevated/50 transition-colors">
+                            <td class="bv-table-td">
+                                <input type="checkbox" wire:model.live="selectedIds" value="{{ $t->id }}" class="rounded border-bv-border text-bv-accent">
+                            </td>
                             <td class="bv-table-td font-mono font-semibold text-bv-accent whitespace-nowrap">
                                 <a href="{{ route('tickets.show', $t) }}" class="hover:underline">{{ $t->ticket_no }}</a>
                                 @if($t->isSlaBreached())

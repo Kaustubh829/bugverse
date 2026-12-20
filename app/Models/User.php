@@ -28,6 +28,7 @@ class User extends Authenticatable
         'two_factor_secret',
         'two_factor_enabled',
         'notification_preferences',
+        'preferences',
         'last_login_at',
         'last_login_ip',
     ];
@@ -46,8 +47,14 @@ class User extends Authenticatable
             'is_active' => 'boolean',
             'two_factor_enabled' => 'boolean',
             'notification_preferences' => 'array',
+            'preferences' => 'array',
             'last_login_at' => 'datetime',
         ];
+    }
+
+    public function pref(string $key, mixed $default = null): mixed
+    {
+        return data_get($this->preferences ?? [], $key, $default);
     }
 
     public function reportingManager(): BelongsTo

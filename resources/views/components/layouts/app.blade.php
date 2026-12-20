@@ -14,11 +14,12 @@
     @vite(['resources/css/app.css', 'resources/js/app.js'])
     @livewireStyles
 </head>
-<body class="h-full bg-bv-bg text-bv-text antialiased overflow-hidden"
+<body class="h-full bg-bv-bg text-bv-text antialiased overflow-hidden {{ auth()->user()?->pref('density') === 'compact' ? 'density-compact' : '' }}"
       x-data="{
           sidebarCollapsed: localStorage.getItem('bv-sidebar-collapsed') === 'true',
           mobileNav: false,
-          theme: localStorage.getItem('bugverse-theme') || 'light',
+          showShortcuts: false,
+          theme: localStorage.getItem('bugverse-theme') || '{{ auth()->user()?->pref('theme', 'light') }}',
           toggleSidebar() {
               this.sidebarCollapsed = !this.sidebarCollapsed;
               localStorage.setItem('bv-sidebar-collapsed', this.sidebarCollapsed);
@@ -27,7 +28,8 @@
               window.bugverseTheme.toggle();
               this.theme = window.bugverseTheme.get();
           }
-      }">
+      }"
+      @keydown.window="if ($event.key === '?' && !['INPUT','TEXTAREA','SELECT'].includes(document.activeElement.tagName)) { $event.preventDefault(); showShortcuts = !showShortcuts; }">
 
     @php
         $user = auth()->user();
@@ -68,6 +70,9 @@
                 </a>
                 <button @click="toggleSidebar()" class="hidden lg:inline-flex p-1 rounded text-bv-subtle hover:text-bv-text hover:bg-bv-elevated" title="Toggle sidebar">
                     <i data-lucide="panel-left" class="w-4 h-4"></i>
+                </button>
+                <button @click="mobileNav = false" class="lg:hidden p-1 rounded text-bv-subtle hover:text-bv-text hover:bg-bv-elevated" title="Close menu">
+                    <i data-lucide="x" class="w-4 h-4"></i>
                 </button>
             </div>
 
@@ -217,7 +222,7 @@
                     <form method="POST" action="{{ route('context.project') }}" class="hidden md:block">
                         @csrf
                         <select name="project_id" onchange="this.form.submit()"
-                                class="text-xs rounded-md border border-bv-border bg-bv-elevated text-bv-text py-1 pl-2.5 pr-7 focus:border-bv-accent focus:ring-1 focus:ring-bv-accent">
+                                class="bv-select text-xs rounded-md border border-bv-border bg-bv-elevated text-bv-text py-1 pl-2.5 pr-7 focus:border-bv-accent focus:ring-1 focus:ring-bv-accent">
                             <option value="" class="bg-bv-surface text-bv-text">All Projects</option>
                             @foreach($accessibleProjects as $proj)
                                 <option value="{{ $proj->id }}" class="bg-bv-surface text-bv-text" @selected($activeProjectId == $proj->id)>
@@ -305,6 +310,23 @@
     </div>
 
     <livewire:global-command-palette />
+
+    {{-- Keyboard Shortcut Reference Modal (?) --}}
+    <div x-show="showShortcuts" x-cloak @keydown.escape.window="showShortcuts = false"
+         class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/50">
+        <div @click.outside="showShortcuts = false" class="w-full max-w-md bv-card p-5 space-y-3">
+            <div class="flex items-center justify-between border-b border-bv-border pb-2">
+                <h3 class="text-sm font-semibold text-bv-text">Keyboard Shortcuts</h3>
+                <button @click="showShortcuts = false" class="text-bv-subtle hover:text-bv-text">&times;</button>
+            </div>
+            <div class="space-y-2 text-xs">
+                <div class="flex justify-between"><span>Open Command Palette</span><kbd class="px-1.5 py-0.5 font-mono bg-bv-elevated border border-bv-border rounded">Ctrl / Cmd + K</kbd></div>
+                <div class="flex justify-between"><span>Navigate Palette Results</span><kbd class="px-1.5 py-0.5 font-mono bg-bv-elevated border border-bv-border rounded">&uarr; / &darr; / Enter</kbd></div>
+                <div class="flex justify-between"><span>Toggle Shortcut Help</span><kbd class="px-1.5 py-0.5 font-mono bg-bv-elevated border border-bv-border rounded">?</kbd></div>
+                <div class="flex justify-between"><span>Close Modal / Palette</span><kbd class="px-1.5 py-0.5 font-mono bg-bv-elevated border border-bv-border rounded">Esc</kbd></div>
+            </div>
+        </div>
+    </div>
 
     {{-- Livewire Toast Listener --}}
     <div x-data="{ toasts: [] }"

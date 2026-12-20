@@ -304,6 +304,67 @@ class AnalyticsService
         ];
     }
 
+    public function getSeverityTurnaround(User $user, array $filters = []): Collection
+    {
+        $tickets = $this->applyFilters(Ticket::query(), $user, $filters)
+            ->where('status', '!=', Ticket::STATUS_DRAFT)
+            ->get(['severity', 'raised_at', 'closed_at', 'created_at']);
+
+        return $tickets->groupBy('severity')->map(function (Collection $group, string $severity) {
+            $cycle = [];
+            foreach ($group as $t) {
+                $raised = $t->raised_at ?? $t->created_at;
+                if ($t->closed_at && $raised) {
+                    $cycle[] = max(0, $raised->diffInMinutes($t->closed_at) / 60);
+                }
+            }
+
+            return array_merge(['severity' => $severity, 'count' => $group->count()], $this->stats($cycle));
+        })->values();
+    }
+
+    public function getModuleConcentration(User $user, array $filters = []): Collection
+    {
+        return $this->applyFilters(Ticket::query(), $user, $filters)
+            ->with('module:id,name')
+            ->get(['module_id', 'status', 'severity'])
+            ->groupBy('module_id')
+            ->map(function (Collection $group) {
+                $mod = $group->first()->module;
+
+                return [
+                    'module_id' => $mod?->id,
+                    'module_name' => $mod?->name ?? 'Unassigned',
+                    'total' => $group->count(),
+                    'open' => $group->whereNotIn('status', [Ticket::STATUS_CLOSED])->count(),
+                    'critical_high' => $group->whereIn('severity', ['critical', 'high'])->count(),
+                ];
+            })
+            ->sortByDesc('total')
+            ->take(10)
+            ->values();
+    }
+
+    public function getApprovalBottlenecks(): Collection
+    {
+        return ApprovalRequest::query()
+            ->with('currentStep:id,step_name')
+            ->get(['id', 'current_step_id', 'status', 'created_at', 'completed_at'])
+            ->groupBy('current_step_id')
+            ->map(function (Collection $group) {
+                $step = $group->first()->currentStep;
+                $waitHours = $group->map(fn ($r) => $r->created_at->diffInMinutes($r->completed_at ?? now()) / 60)->all();
+
+                return [
+                    'step_name' => $step?->step_name ?? 'Approval Step',
+                    'total' => $group->count(),
+                    'pending' => $group->where('status', 'pending')->count(),
+                    'avg_wait_hours' => $this->stats($waitHours)['avg'],
+                ];
+            })
+            ->values();
+    }
+
     private function stats(array $values): array
     {
         if (empty($values)) {

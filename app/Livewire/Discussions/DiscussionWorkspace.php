@@ -10,6 +10,7 @@ use App\Models\ChatMessage;
 use App\Models\ChatMessageAttachment;
 use App\Models\ChatMessageReaction;
 use App\Models\ChatMessageRead;
+use App\Models\ChatMessageStar;
 use App\Models\Project;
 use App\Models\SystemSetting;
 use App\Models\Ticket;
@@ -32,6 +33,11 @@ class DiscussionWorkspace extends Component
     public string $messageSearch = '';
     public bool $showGroupInfo = false;
     public bool $showCreateGroup = false;
+    public string $drawerTab = 'members';
+    public bool $onlyStarred = false;
+    public bool $onlyAttachments = false;
+    public ?int $editingMessageId = null;
+    public string $editingBody = '';
 
     // Create group form
     public string $newGroupProjectId = '';
@@ -273,6 +279,64 @@ class DiscussionWorkspace extends Component
         $this->dispatch('toast', message: 'Message deleted.');
     }
 
+    public function togglePin(int $messageId): void
+    {
+        $msg = ChatMessage::findOrFail($messageId);
+        $user = auth()->user();
+        if (! $user->can('send', $msg->group)) {
+            abort(403);
+        }
+        $msg->update(['is_pinned' => ! $msg->is_pinned]);
+        $this->dispatch('toast', message: $msg->is_pinned ? 'Message pinned.' : 'Message unpinned.');
+    }
+
+    public function toggleStar(int $messageId): void
+    {
+        $msg = ChatMessage::findOrFail($messageId);
+        if (! auth()->user()->can('view', $msg->group)) {
+            abort(403);
+        }
+        $existing = ChatMessageStar::where('message_id', $messageId)->where('user_id', auth()->id())->first();
+        if ($existing) {
+            $existing->delete();
+        } else {
+            ChatMessageStar::create(['message_id' => $messageId, 'user_id' => auth()->id(), 'created_at' => now()]);
+        }
+    }
+
+    public function startEdit(int $messageId): void
+    {
+        $msg = ChatMessage::findOrFail($messageId);
+        if ($msg->sender_id !== auth()->id()) {
+            abort(403);
+        }
+        $this->editingMessageId = $msg->id;
+        $this->editingBody = (string) $msg->body;
+    }
+
+    public function saveEdit(): void
+    {
+        if (! $this->editingMessageId) {
+            return;
+        }
+        $msg = ChatMessage::findOrFail($this->editingMessageId);
+        if ($msg->sender_id !== auth()->id()) {
+            abort(403);
+        }
+        $this->validate(['editingBody' => ['required', 'string', 'max:4000']]);
+        $history = $msg->edit_history ?? [];
+        $history[] = ['body' => $msg->body, 'edited_at' => now()->toIso8601String()];
+
+        $msg->update([
+            'body' => $this->editingBody,
+            'edited_at' => now(),
+            'edit_history' => $history,
+        ]);
+
+        $this->reset(['editingMessageId', 'editingBody']);
+        $this->dispatch('toast', message: 'Message updated.');
+    }
+
     public function addMember(): void
     {
         $group = ChatGroup::findOrFail($this->activeGroupId);
@@ -347,11 +411,21 @@ class DiscussionWorkspace extends Component
             $messages = ChatMessage::withTrashed()
                 ->where('group_id', $activeGroup->id)
                 ->when($this->messageSearch !== '', fn ($q) => $q->where('body', 'like', '%'.$this->messageSearch.'%'))
-                ->with(['sender', 'ticket.project', 'replyTo.sender', 'attachments', 'reactions', 'reads'])
+                ->when($this->onlyStarred, fn ($q) => $q->whereHas('stars', fn ($s) => $s->where('user_id', $user->id)))
+                ->when($this->onlyAttachments, fn ($q) => $q->has('attachments'))
+                ->with(['sender', 'ticket.project', 'replyTo.sender', 'attachments', 'reactions', 'reads', 'stars'])
                 ->orderBy('created_at')
                 ->limit(150)
                 ->get();
         }
+
+        $pinnedMessages = $activeGroup
+            ? ChatMessage::where('group_id', $activeGroup->id)->where('is_pinned', true)->with('sender:id,name')->latest()->get()
+            : collect();
+
+        $sharedMedia = $activeGroup
+            ? ChatMessageAttachment::whereHas('message', fn ($q) => $q->where('group_id', $activeGroup->id))->latest()->limit(30)->get()
+            : collect();
 
         $projects = $user->hasScopedPermission('project.manage_all')
             ? Project::orderBy('name')->get(['id', 'code', 'name'])
@@ -361,6 +435,8 @@ class DiscussionWorkspace extends Component
             'groups' => $groups,
             'activeGroup' => $activeGroup,
             'messages' => $messages,
+            'pinnedMessages' => $pinnedMessages,
+            'sharedMedia' => $sharedMedia,
             'projects' => $projects,
             'allUsers' => User::where('is_active', true)->orderBy('name')->get(['id', 'name']),
         ]);

@@ -14,7 +14,18 @@
             </div>
             <h1 class="text-lg font-semibold text-bv-text leading-snug">{{ $ticket->title }}</h1>
         </div>
-        <div class="flex items-center gap-2 shrink-0">
+        <div class="flex flex-wrap items-center gap-2 shrink-0">
+            <button wire:click="toggleWatch" class="bv-btn-secondary" title="Watch ticket">
+                <i data-lucide="eye" class="w-3.5 h-3.5"></i> {{ $isWatching ? 'Watching' : 'Watch' }} ({{ $ticket->watchers->count() }})
+            </button>
+            <button wire:click="toggleBookmark" class="bv-btn-secondary" title="Bookmark">
+                <i data-lucide="bookmark" class="w-3.5 h-3.5 {{ $isBookmarked ? 'text-bv-accent fill-current' : '' }}"></i>
+            </button>
+            <button type="button"
+                    onclick="navigator.clipboard.writeText(window.location.href); window.dispatchEvent(new CustomEvent('toast', { detail: { message: 'Ticket link copied!' } }))"
+                    class="bv-btn-secondary" title="Copy shareable link">
+                <i data-lucide="link" class="w-3.5 h-3.5"></i>
+            </button>
             @scopedcan('group.view', $ticket->project_id)
                 <button wire:click="discussInGroup" class="bv-btn-secondary">
                     <i data-lucide="message-square" class="w-3.5 h-3.5"></i> Discuss in Group
@@ -72,16 +83,37 @@
                     </div>
                 @endif
 
-                @if($ticket->attachments->isNotEmpty())
-                    <div class="pt-3 border-t border-bv-border">
-                        <h3 class="text-xs font-semibold uppercase tracking-wider text-bv-subtle mb-2">Attachments ({{ $ticket->attachments->count() }})</h3>
+                @if($ticket->attachments->isNotEmpty() || auth()->user()->hasScopedPermission('ticket.edit', $ticket->project_id))
+                    <div class="pt-3 border-t border-bv-border space-y-2.5">
+                        <div class="flex items-center justify-between">
+                            <h3 class="text-xs font-semibold uppercase tracking-wider text-bv-subtle">Attachments ({{ $ticket->attachments->count() }})</h3>
+                            @scopedcan('ticket.edit', $ticket->project_id)
+                                <label class="text-[11px] text-bv-accent hover:underline cursor-pointer">
+                                    + Upload / Drop
+                                    <input wire:model="extraAttachments" type="file" multiple class="hidden">
+                                </label>
+                            @endscopedcan
+                        </div>
                         <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
                             @foreach($ticket->attachments as $att)
-                                <a href="{{ route('attachments.ticket.download', $att) }}"
-                                   class="flex items-center justify-between px-3 py-2 rounded-md border border-bv-border bg-bv-elevated/50 hover:bg-bv-elevated text-xs">
-                                    <span class="truncate font-medium text-bv-text">{{ $att->original_name }}</span>
-                                    <span class="text-[11px] text-bv-subtle ml-2 shrink-0">{{ $att->humanSize() }}</span>
-                                </a>
+                                <div class="flex items-center justify-between gap-2 px-3 py-2 rounded-md border border-bv-border bg-bv-elevated/50 text-xs">
+                                    <div class="min-w-0">
+                                        <span class="truncate font-medium text-bv-text block">{{ $att->original_name }}</span>
+                                        <span class="text-[10px] text-bv-subtle">
+                                            {{ $att->humanSize() }}
+                                            @if($att->is_annotated) &middot; <span class="text-bv-accent font-medium">Annotated</span> @endif
+                                        </span>
+                                    </div>
+                                    <div class="flex items-center gap-1.5 shrink-0">
+                                        @if($att->isImage())
+                                            <button type="button" wire:click="$set('previewAttachmentId', {{ $att->id }})" class="text-[11px] text-bv-text hover:text-bv-accent">Preview</button>
+                                            <button type="button"
+                                                    onclick="window.dispatchEvent(new CustomEvent('open-annotator', { detail: { id: {{ $att->id }}, url: '{{ route('attachments.ticket.preview', $att) }}' } }))"
+                                                    class="text-[11px] text-bv-accent hover:underline">Annotate</button>
+                                        @endif
+                                        <a href="{{ route('attachments.ticket.download', $att) }}" class="text-[11px] text-bv-muted hover:text-bv-text">Download</a>
+                                    </div>
+                                </div>
                             @endforeach
                         </div>
                     </div>
@@ -120,33 +152,56 @@
                 @endscopedcan
             </div>
 
-            {{-- Immutable Activity Timeline --}}
+            {{-- Immutable Activity Timeline with Filters --}}
             <div class="bv-card p-5">
-                <h2 class="text-xs font-semibold uppercase tracking-wider text-bv-text mb-3">Activity &amp; Status Timeline</h2>
-                <div class="space-y-3 border-l border-bv-border ml-2 pl-4">
-                    @foreach($ticket->statusHistory as $h)
-                        <div class="relative text-xs">
-                            <span class="absolute -left-[21px] top-1 w-2.5 h-2.5 rounded-full bg-bv-accent border-2 border-bv-surface"></span>
-                            <div class="flex flex-wrap items-center justify-between gap-2">
-                                <span class="font-medium text-bv-text">
-                                    {{ $h->actor?->name }}
-                                    <span class="text-bv-muted font-normal">
-                                        @if($h->from_status)
-                                            moved from <span class="font-mono">{{ $h->from_status }}</span> to
-                                        @else
-                                            set status
-                                        @endif
-                                        <span class="font-mono font-semibold text-bv-text">{{ $h->to_status }}</span>
-                                    </span>
-                                </span>
-                                <span class="text-[10px] font-mono text-bv-subtle">{{ $h->created_at->format('Y-m-d H:i') }}</span>
-                            </div>
-                            @if($h->comment)
-                                <p class="text-[11px] text-bv-muted mt-0.5">{{ $h->comment }}</p>
-                            @endif
-                        </div>
-                    @endforeach
+                <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-bv-text">Activity &amp; Status Timeline</h2>
+                    <div class="flex items-center gap-1 text-[11px]">
+                        @foreach(['all' => 'All', 'status' => 'Status', 'assignments' => 'Assignments'] as $afKey => $afLabel)
+                            <button wire:click="$set('activityFilter', '{{ $afKey }}')"
+                                    class="px-2 py-0.5 rounded {{ $activityFilter === $afKey ? 'bg-bv-accent text-white' : 'bg-bv-elevated text-bv-muted' }}">
+                                {{ $afLabel }}
+                            </button>
+                        @endforeach
+                    </div>
                 </div>
+                @if($activityFilter === 'assignments')
+                    <div class="space-y-2 text-xs">
+                        @forelse($ticket->assignments as $a)
+                            <div class="flex justify-between py-1.5 border-b border-bv-border/60">
+                                <span>{{ $a->fromUser?->name ?? 'Unassigned' }} &rarr; <strong>{{ $a->toUser?->name }}</strong> ({{ $a->reason ?: 'No reason' }})</span>
+                                <span class="font-mono text-[10px] text-bv-subtle">{{ $a->assigned_at->format('Y-m-d H:i') }}</span>
+                            </div>
+                        @empty
+                            <p class="text-xs text-bv-subtle">No assignment changes yet.</p>
+                        @endforelse
+                    </div>
+                @else
+                    <div class="space-y-3 border-l border-bv-border ml-2 pl-4">
+                        @foreach($ticket->statusHistory as $h)
+                            <div class="relative text-xs">
+                                <span class="absolute -left-[21px] top-1 w-2.5 h-2.5 rounded-full bg-bv-accent border-2 border-bv-surface"></span>
+                                <div class="flex flex-wrap items-center justify-between gap-2">
+                                    <span class="font-medium text-bv-text">
+                                        {{ $h->actor?->name }}
+                                        <span class="text-bv-muted font-normal">
+                                            @if($h->from_status)
+                                                moved from <span class="font-mono">{{ $h->from_status }}</span> to
+                                            @else
+                                                set status
+                                            @endif
+                                            <span class="font-mono font-semibold text-bv-text">{{ $h->to_status }}</span>
+                                        </span>
+                                    </span>
+                                    <span class="text-[10px] font-mono text-bv-subtle">{{ $h->created_at->format('Y-m-d H:i') }}</span>
+                                </div>
+                                @if($h->comment)
+                                    <p class="text-[11px] text-bv-muted mt-0.5">{{ $h->comment }}</p>
+                                @endif
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
             </div>
         </div>
 
@@ -332,6 +387,79 @@
                     @endif
                 </dl>
             </div>
+
+            {{-- Tags & Relationships --}}
+            <div class="bv-card p-4 space-y-3 text-xs">
+                <div>
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-bv-subtle mb-2">Tags</h3>
+                    <div class="flex flex-wrap gap-1.5 mb-2">
+                        @foreach($ticket->tags as $tag)
+                            <span style="border-color: {{ $tag->color }}; color: {{ $tag->color }}" class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full border text-[11px] font-medium">
+                                {{ $tag->name }}
+                                @scopedcan('ticket.edit', $ticket->project_id)
+                                    <button wire:click="removeTag({{ $tag->id }})" class="hover:opacity-70">&times;</button>
+                                @endscopedcan
+                            </span>
+                        @endforeach
+                    </div>
+                    @scopedcan('ticket.edit', $ticket->project_id)
+                        @if($projectTags->isNotEmpty())
+                            <div class="flex gap-1.5">
+                                <select wire:model="selectedTagId" class="bv-input py-1 text-xs flex-1">
+                                    <option value="">Add tag...</option>
+                                    @foreach($projectTags as $pt)
+                                        <option value="{{ $pt->id }}">{{ $pt->name }}</option>
+                                    @endforeach
+                                </select>
+                                <button wire:click="addTag" class="bv-btn-secondary py-1">Add</button>
+                            </div>
+                        @endif
+                    @endscopedcan
+                </div>
+
+                <div class="pt-3 border-t border-bv-border">
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-bv-subtle mb-2">Relationships</h3>
+                    @if($ticket->parent)
+                        <p class="text-[11px] mb-1">Parent: <a href="{{ route('tickets.show', $ticket->parent) }}" class="font-mono text-bv-accent hover:underline">{{ $ticket->parent->ticket_no }}</a></p>
+                    @endif
+                    @foreach($ticket->children as $child)
+                        <p class="text-[11px] mb-1">Child: <a href="{{ route('tickets.show', $child) }}" class="font-mono text-bv-accent hover:underline">{{ $child->ticket_no }}</a></p>
+                    @endforeach
+                    @foreach($ticket->relationships as $rel)
+                        <p class="text-[11px] mb-1">
+                            <span class="text-bv-subtle">{{ str_replace('_', ' ', $rel->type) }}:</span>
+                            <a href="{{ route('tickets.show', $rel->relatedTicket) }}" class="font-mono text-bv-accent hover:underline">{{ $rel->relatedTicket?->ticket_no }}</a>
+                        </p>
+                    @endforeach
+                    @scopedcan('ticket.edit', $ticket->project_id)
+                        <form wire:submit="addRelationship" class="mt-2 flex gap-1.5">
+                            <select wire:model="relType" class="bv-input py-1 text-[11px] w-28">
+                                <option value="relates_to">Relates to</option>
+                                <option value="duplicate_of">Duplicate of</option>
+                                <option value="blocks">Blocks</option>
+                                <option value="blocked_by">Blocked by</option>
+                            </select>
+                            <input wire:model="relTicketNo" type="text" placeholder="#BVX-101" class="bv-input py-1 text-[11px] flex-1 font-mono">
+                            <button type="submit" class="bv-btn-secondary py-1">Link</button>
+                        </form>
+                    @endscopedcan
+                </div>
+            </div>
         </div>
     </div>
+
+    {{-- Attachment Lightbox Preview --}}
+    @if($previewAttachment)
+        <div class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75" wire:click="$set('previewAttachmentId', null)">
+            <div class="max-w-4xl max-h-[90vh] bv-card p-3 space-y-2" @click.stop>
+                <div class="flex items-center justify-between text-xs">
+                    <span class="font-medium">{{ $previewAttachment->original_name }}</span>
+                    <button wire:click="$set('previewAttachmentId', null)" class="text-bv-subtle hover:text-bv-text">&times; Close</button>
+                </div>
+                <img src="{{ route('attachments.ticket.preview', $previewAttachment) }}" alt="{{ $previewAttachment->original_name }}" class="max-h-[80vh] rounded">
+            </div>
+        </div>
+    @endif
+
+    <x-screenshot-annotator />
 </div>

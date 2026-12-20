@@ -72,4 +72,42 @@ class Release extends Model
     {
         return $this->hasMany(Ticket::class, 'release_id');
     }
+
+    public function testCases(): HasMany
+    {
+        return $this->hasMany(ReleaseTestCase::class)->orderBy('id');
+    }
+
+    public function signoffs(): HasMany
+    {
+        return $this->hasMany(ReleaseSignoff::class)->orderByDesc('signed_at');
+    }
+
+    public function readinessSummary(): array
+    {
+        $cases = $this->testCases()->get(['id', 'status']);
+        $total = $cases->count();
+        $passed = $cases->where('status', 'passed')->count();
+        $failed = $cases->where('status', 'failed')->count();
+        $blocked = $cases->where('status', 'blocked')->count();
+        $untested = $cases->whereIn('status', ['untested', 'in_progress'])->count();
+        $openCriticalBugs = $this->raisedTickets()
+            ->where('status', '!=', Ticket::STATUS_CLOSED)
+            ->whereIn('severity', ['critical', 'high'])
+            ->count();
+
+        $passRate = $total > 0 ? round(($passed / $total) * 100, 1) : 0.0;
+        $isReady = $total > 0 && $failed === 0 && $blocked === 0 && $untested === 0 && $openCriticalBugs === 0;
+
+        return [
+            'total_cases' => $total,
+            'passed' => $passed,
+            'failed' => $failed,
+            'blocked' => $blocked,
+            'untested' => $untested,
+            'pass_rate' => $passRate,
+            'open_critical_or_high_bugs' => $openCriticalBugs,
+            'is_ready' => $isReady,
+        ];
+    }
 }

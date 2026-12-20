@@ -6,6 +6,7 @@ use App\Models\Project;
 use App\Models\SavedFilter;
 use App\Models\Ticket;
 use App\Models\User;
+use App\Services\TicketLifecycleService;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
 use Livewire\WithPagination;
@@ -25,7 +26,10 @@ class TicketList extends Component
     public string $dateFrom = '';
     public string $dateTo = '';
     public string $sortBy = 'newest';
+    public bool $onlyBookmarked = false;
+    public bool $onlyWatched = false;
 
+    public array $selectedIds = [];
     public string $newFilterName = '';
     public bool $showSaveFilter = false;
 
@@ -89,6 +93,40 @@ class TicketList extends Component
         SavedFilter::where('user_id', auth()->id())->where('id', $id)->delete();
     }
 
+    public function bulkPick(TicketLifecycleService $lifecycle): void
+    {
+        $user = auth()->user();
+        $count = 0;
+        foreach (Ticket::whereIn('id', array_map('intval', $this->selectedIds))->get() as $ticket) {
+            if ($user->canAccessProject($ticket->project_id) && $user->hasScopedPermission('ticket.pick', $ticket->project_id)) {
+                try {
+                    $lifecycle->pickTicket($ticket, $user);
+                    $count++;
+                } catch (\Throwable) {
+                }
+            }
+        }
+        $this->selectedIds = [];
+        $this->dispatch('toast', message: "Picked {$count} eligible ticket(s).");
+    }
+
+    public function bulkClose(TicketLifecycleService $lifecycle): void
+    {
+        $user = auth()->user();
+        $count = 0;
+        foreach (Ticket::whereIn('id', array_map('intval', $this->selectedIds))->get() as $ticket) {
+            if ($user->canAccessProject($ticket->project_id) && $user->hasScopedPermission('ticket.reverify', $ticket->project_id)) {
+                try {
+                    $lifecycle->reverifyTicket($ticket, $user, true, 'Bulk verified & closed');
+                    $count++;
+                } catch (\Throwable) {
+                }
+            }
+        }
+        $this->selectedIds = [];
+        $this->dispatch('toast', message: "Closed {$count} reverification ticket(s).");
+    }
+
     public function render()
     {
         $user = auth()->user();
@@ -131,6 +169,12 @@ class TicketList extends Component
         }
         if ($this->dateTo !== '') {
             $query->whereDate('created_at', '<=', $this->dateTo);
+        }
+        if ($this->onlyBookmarked) {
+            $query->whereHas('bookmarkers', fn ($q) => $q->where('user_id', $user->id));
+        }
+        if ($this->onlyWatched) {
+            $query->whereHas('watchers', fn ($q) => $q->where('user_id', $user->id));
         }
 
         match ($this->sortBy) {

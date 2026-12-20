@@ -3,9 +3,12 @@
 namespace App\Livewire\Tickets;
 
 use App\Models\ChatGroup;
+use App\Models\RecentlyViewedTicket;
+use App\Models\Tag;
 use App\Models\Ticket;
 use App\Models\TicketAttachment;
 use App\Models\TicketComment;
+use App\Models\TicketRelationship;
 use App\Models\User;
 use App\Services\HtmlSanitizer;
 use App\Services\NotificationDispatcher;
@@ -38,6 +41,14 @@ class TicketDetail extends Component
     public bool $showReverifyFailModal = false;
     public bool $showReopenClosedModal = false;
 
+    // v2: Relationships, Tags, Activity Filter, Quick Upload
+    public string $activityFilter = 'all';
+    public string $relType = 'relates_to';
+    public string $relTicketNo = '';
+    public string $selectedTagId = '';
+    public array $extraAttachments = [];
+    public ?int $previewAttachmentId = null;
+
     public function mount(Ticket $ticket): void
     {
         $user = auth()->user();
@@ -46,6 +57,11 @@ class TicketDetail extends Component
         }
 
         $this->ticket = $ticket;
+
+        RecentlyViewedTicket::updateOrCreate(
+            ['user_id' => $user->id, 'ticket_id' => $ticket->id],
+            ['viewed_at' => now()]
+        );
     }
 
     public function submitDraft(TicketLifecycleService $lifecycle): void
@@ -223,10 +239,143 @@ class TicketDetail extends Component
         return $this->redirectRoute('discussions.index');
     }
 
+    public function toggleWatch(): void
+    {
+        $uid = auth()->id();
+        if ($this->ticket->watchers()->where('user_id', $uid)->exists()) {
+            $this->ticket->watchers()->detach($uid);
+            $this->dispatch('toast', message: 'Removed from watchers.');
+        } else {
+            $this->ticket->watchers()->attach($uid, ['created_at' => now()]);
+            $this->dispatch('toast', message: 'Watching ticket.');
+        }
+    }
+
+    public function toggleBookmark(): void
+    {
+        $uid = auth()->id();
+        if ($this->ticket->bookmarkers()->where('user_id', $uid)->exists()) {
+            $this->ticket->bookmarkers()->detach($uid);
+            $this->dispatch('toast', message: 'Bookmark removed.');
+        } else {
+            $this->ticket->bookmarkers()->attach($uid, ['created_at' => now()]);
+            $this->dispatch('toast', message: 'Ticket bookmarked.');
+        }
+    }
+
+    public function addTag(): void
+    {
+        if (! auth()->user()->hasScopedPermission('ticket.edit', $this->ticket->project_id)) {
+            abort(403);
+        }
+        if ($this->selectedTagId) {
+            $this->ticket->tags()->syncWithoutDetaching([(int) $this->selectedTagId]);
+            $this->selectedTagId = '';
+        }
+    }
+
+    public function removeTag(int $tagId): void
+    {
+        if (! auth()->user()->hasScopedPermission('ticket.edit', $this->ticket->project_id)) {
+            abort(403);
+        }
+        $this->ticket->tags()->detach($tagId);
+    }
+
+    public function addRelationship(): void
+    {
+        if (! auth()->user()->hasScopedPermission('ticket.edit', $this->ticket->project_id)) {
+            abort(403);
+        }
+        $code = strtoupper(ltrim(trim($this->relTicketNo), '#'));
+        $related = Ticket::where('ticket_no', $code)->first();
+        if (! $related || $related->id === $this->ticket->id || ! auth()->user()->canAccessProject($related->project_id)) {
+            $this->addError('relTicketNo', 'Valid accessible ticket number required.');
+
+            return;
+        }
+        TicketRelationship::firstOrCreate([
+            'ticket_id' => $this->ticket->id,
+            'related_ticket_id' => $related->id,
+            'type' => $this->relType,
+        ], [
+            'created_by' => auth()->id(),
+            'created_at' => now(),
+        ]);
+        $this->relTicketNo = '';
+        $this->dispatch('toast', message: "Linked {$related->ticket_no}.");
+    }
+
+    public function updatedExtraAttachments(): void
+    {
+        if (! auth()->user()->hasScopedPermission('ticket.edit', $this->ticket->project_id)) {
+            abort(403);
+        }
+        $maxFiles = (int) \App\Models\SystemSetting::getValue('attachments.max_files_per_ticket', 5);
+        $currentCount = $this->ticket->attachments()->where('is_annotated', false)->count();
+        foreach ($this->extraAttachments as $file) {
+            if ($currentCount >= $maxFiles) {
+                $this->dispatch('toast', type: 'error', message: "Maximum {$maxFiles} original attachments reached.");
+                break;
+            }
+            $path = $file->store('ticket-attachments', 'local');
+            TicketAttachment::create([
+                'ticket_id' => $this->ticket->id,
+                'uploaded_by' => auth()->id(),
+                'file_path' => $path,
+                'original_name' => $file->getClientOriginalName(),
+                'size' => $file->getSize(),
+                'mime' => $file->getMimeType() ?? 'application/octet-stream',
+                'context' => 'ticket',
+            ]);
+            $currentCount++;
+        }
+        $this->extraAttachments = [];
+        $this->dispatch('toast', message: 'Attachment uploaded.');
+    }
+
+    public function saveAnnotatedAttachment(int $parentAttachmentId, string $dataUrl): void
+    {
+        if (! auth()->user()->canAccessProject($this->ticket->project_id)) {
+            abort(403);
+        }
+        $parent = TicketAttachment::where('ticket_id', $this->ticket->id)->findOrFail($parentAttachmentId);
+        if (! preg_match('/^data:image\/png;base64,(.+)$/', $dataUrl, $m)) {
+            $this->dispatch('toast', type: 'error', message: 'Invalid annotated image data.');
+
+            return;
+        }
+        $binary = base64_decode($m[1], true);
+        if ($binary === false || strlen($binary) > 20 * 1024 * 1024) {
+            $this->dispatch('toast', type: 'error', message: 'Annotated image exceeds size limit.');
+
+            return;
+        }
+        $path = 'ticket-attachments/annotated-'.uniqid().'.png';
+        \Illuminate\Support\Facades\Storage::disk('local')->put($path, $binary);
+
+        TicketAttachment::create([
+            'ticket_id' => $this->ticket->id,
+            'uploaded_by' => auth()->id(),
+            'file_path' => $path,
+            'original_name' => 'annotated-'.pathinfo($parent->original_name, PATHINFO_FILENAME).'.png',
+            'size' => strlen($binary),
+            'mime' => 'image/png',
+            'context' => $parent->context,
+            'parent_attachment_id' => $parent->id,
+            'is_annotated' => true,
+        ]);
+
+        $this->dispatch('toast', message: 'Annotated screenshot saved (original preserved).');
+    }
+
     public function render()
     {
         $this->ticket->load([
             'project', 'module', 'environment', 'release', 'raiser', 'assignee',
+            'parent:id,ticket_no,title,status', 'children:id,parent_id,ticket_no,title,status',
+            'relationships.relatedTicket:id,ticket_no,title,status',
+            'tags', 'watchers', 'bookmarkers',
             'attachments.uploader', 'comments.user',
             'statusHistory.actor', 'assignments.fromUser', 'assignments.toUser', 'validations.developer',
         ]);
@@ -239,6 +388,10 @@ class TicketDetail extends Component
 
         return view('livewire.tickets.ticket-detail', [
             'developers' => $developers,
+            'projectTags' => Tag::where('project_id', $this->ticket->project_id)->orderBy('name')->get(),
+            'isWatching' => $this->ticket->watchers->contains('id', auth()->id()),
+            'isBookmarked' => $this->ticket->bookmarkers->contains('id', auth()->id()),
+            'previewAttachment' => $this->previewAttachmentId ? $this->ticket->attachments->firstWhere('id', $this->previewAttachmentId) : null,
         ]);
     }
 }

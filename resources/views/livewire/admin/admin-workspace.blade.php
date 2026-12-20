@@ -5,9 +5,14 @@
             <p class="text-xs text-bv-muted">Manage users, dynamic RBAC permission matrix, workflows, system settings, and audit trails.</p>
         </div>
         @scopedcan('workflow.manage')
-            <a href="{{ route('admin.workflows') }}" class="bv-btn-primary">
-                <i data-lucide="git-branch" class="w-3.5 h-3.5"></i> Open Workflow Builder
-            </a>
+            <div class="flex items-center gap-2">
+                <a href="{{ route('admin.automations') }}" class="bv-btn-secondary">
+                    <i data-lucide="zap" class="w-3.5 h-3.5"></i> Automation Studio
+                </a>
+                <a href="{{ route('admin.workflows') }}" class="bv-btn-primary">
+                    <i data-lucide="git-branch" class="w-3.5 h-3.5"></i> Workflow Builder
+                </a>
+            </div>
         @endscopedcan
     </div>
 

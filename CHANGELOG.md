@@ -1,11 +1,15 @@
 # Changelog
 
+## v2.0.0 — 2026-12-20 (Bugverse 2.0)
+- **Phase 1 (Product Audit & Fixes)**: Audited running application (`PRODUCT_AUDIT.md`), fixed mobile `/discussions` pane layout, `#` prefix search in `Ctrl+K`, mobile drawer close button, double `<select>` chevrons, analytics filter bar alignment, and status label formatting.
+- **Phase 2 & 10 (Visual Polish & Personalization)**: Added `light`/`dark`/`system` theme support, `compact`/`comfortable` display density, pinned navigation links, default project/view preferences, and `?` keyboard shortcuts modal.
+- **Phase 3 (Smart Personal Workspace)**: Upgraded `My Workspace` with Immediate Attention, Quick Approve, Upcoming SLA Deadlines, Recently Viewed Tickets, Unread Mentions, Pinned Projects, and Personal Shortcuts.
+- **Phase 4 (Advanced Ticket Experience)**: Added in-browser HTML5 Canvas Screenshot Annotator (arrows, rectangles, highlight, text, PII blur; preserves original), drag-and-drop & clipboard paste uploads, image lightbox preview, ticket templates, draft autosave, relationships (`duplicate_of`, `blocks`, `blocked_by`, `relates_to`), parent/child tickets, watchers, bookmarks, bulk operations, shareable links, custom project fields, tags, and activity filters.
+- **Phase 5 (Release Testing Workspace)**: Added structured QA test cases (`untested`, `in_progress`, `passed`, `failed`, `blocked`, `skipped`), execution history, one-click bug creation from failed test cases, real release readiness calculation, and release sign-off workflow.
+- **Phase 6 (Automation Studio)**: Added `WHEN -> IF -> THEN` Automation Studio (`AutomationEngineService`, `AutomationStudio`) with loop prevention and execution/failure logs.
+- **Phase 7 & 8 (Real-Time Chat & Intelligent Search)**: Added pinned messages, starred messages, message editing with history, date separators, jump-to-reply, and shared media gallery; upgraded `Ctrl+K` with structured search (`status:`, `severity:`, `assignee:me`, `project:`), keyboard navigation, and recent searches.
+- **Phase 9 (Advanced Analytics)**: Added severity turnaround drill-down, module bug concentration, and approval bottlenecks.
+- **Phase 11–14 (Security, Performance, Tests & Docs)**: Expanded suite to 21 passing tests (73 assertions) on MySQL 8, benchmarked queries, and published `SECURITY_REPORT.md`, `PERFORMANCE_REPORT.md`, `PRODUCTION_READINESS.md`.
+
 ## v1.0.0 — 2026-12-20
-- **Phase 1**: Environment setup (PHP 8.3, Laravel 11, MySQL 8.4.9, Vite, Tailwind CSS, Livewire 4, Reverb, Spatie Permission, Sanctum), database schema (11 migrations, 25 models), and Bugverse Design System.
-- **Phase 2**: Authentication (Login, 2FA TOTP, Password Reset, Session Management, Login Audits), Dynamic RBAC with project-scoped roles & Permission Matrix, Multi-Project management.
-- **Phase 3**: Complete Ticket Lifecycle with atomic `lockForUpdate()` pick locking, immutable status history, private authorized attachments, List/Kanban/Detail/Create views, Saved Filters.
-- **Phase 4**: Versioned Dynamic Approval Workflow Builder, Approvals Inbox (`Approve`, `Reject` with mandatory comment, `Send Back`), Leave Delegations, SLA Escalation command.
-- **Phase 5**: WhatsApp-style Real-Time Discussion Groups (Reverb + Echo, `#TICKET` cards, replies, reactions, read receipts, attachments) & Notifications Center.
-- **Phase 6**: Developer Release Notes (revisions, QA notifications, Raise Ticket from Release) & Analytics Dashboards (Turnaround, Developer, QA, Release-wise, CSV/XLSX/PDF exports).
-- **Phase 7**: Administration Workspace, Immutable Audit Logs, HTMLPurifier XSS sanitization, Rate Limiting.
-- **Phase 8**: Automated Feature Test Suite on MySQL 8, Browser QA verification, and documentation.
+- Initial Bugverse 1.0 implementation (Laravel 11, MySQL 8, RBAC, Ticket Lifecycle, Workflows, Reverb Chat, Releases, Analytics, Admin).

@@ -54,7 +54,7 @@
             <div class="mt-1 flex items-baseline justify-between">
                 <span class="text-2xl font-semibold font-mono text-bv-accent">{{ $ops['reverification_pending'] }}</span>
                 @if($pendingApprovalsCount > 0)
-                    <a href="{{ route('approvals.index') }}" class="text-[11px] text-amber-600 hover:underline">{{ $pendingApprovalsCount }} approvals</a>
+                    <a href="{{ route('approvals.index') }}" class="text-[11px] text-amber-600 hover:underline">{{ $pendingApprovalsCount }} {{ \Illuminate\Support\Str::plural('approval', $pendingApprovalsCount) }}</a>
                 @endif
             </div>
         </div>

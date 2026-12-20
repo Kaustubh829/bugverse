@@ -3,9 +3,12 @@
 namespace App\Livewire\Projects;
 
 use App\Models\Project;
+use App\Models\ProjectCustomField;
 use App\Models\ProjectEnvironment;
 use App\Models\ProjectMember;
 use App\Models\ProjectModule;
+use App\Models\Tag;
+use App\Models\TicketTemplate;
 use App\Models\User;
 use App\Services\AuditLogger;
 use Livewire\Attributes\Layout;
@@ -27,6 +30,17 @@ class ProjectDetail extends Component
     public string $newMemberRoleId = '';
     public string $newModuleName = '';
     public string $newEnvName = '';
+
+    // v2: Custom Fields, Tags, Templates
+    public string $cfName = '';
+    public string $cfType = 'text';
+    public string $cfOptions = '';
+    public bool $cfRequired = false;
+    public string $newTagName = '';
+    public string $newTagColor = '#5B5BD6';
+    public string $tplName = '';
+    public string $tplSeverity = 'medium';
+    public string $tplDescription = '';
 
     public function mount(Project $project): void
     {
@@ -121,12 +135,65 @@ class ProjectDetail extends Component
         $this->dispatch('toast', message: 'Environment added.');
     }
 
+    public function addCustomField(): void
+    {
+        if (! auth()->user()->hasScopedPermission('project.manage_settings', $this->project->id)) {
+            abort(403);
+        }
+        $this->validate(['cfName' => ['required', 'string', 'max:80'], 'cfType' => ['required', 'in:text,number,select,date']]);
+        $key = \Illuminate\Support\Str::slug($this->cfName, '_');
+        $options = $this->cfType === 'select'
+            ? array_values(array_filter(array_map('trim', explode(',', $this->cfOptions))))
+            : null;
+        ProjectCustomField::updateOrCreate(
+            ['project_id' => $this->project->id, 'field_key' => $key],
+            ['name' => $this->cfName, 'field_type' => $this->cfType, 'options' => $options, 'is_required' => $this->cfRequired]
+        );
+        $this->reset(['cfName', 'cfOptions', 'cfRequired']);
+        $this->dispatch('toast', message: 'Custom field saved.');
+    }
+
+    public function addTag(): void
+    {
+        if (! auth()->user()->hasScopedPermission('project.manage_settings', $this->project->id)) {
+            abort(403);
+        }
+        $this->validate(['newTagName' => ['required', 'string', 'max:40']]);
+        Tag::firstOrCreate(
+            ['project_id' => $this->project->id, 'name' => trim($this->newTagName)],
+            ['color' => $this->newTagColor]
+        );
+        $this->reset(['newTagName']);
+        $this->dispatch('toast', message: 'Tag added.');
+    }
+
+    public function addTemplate(): void
+    {
+        if (! auth()->user()->hasScopedPermission('project.manage_settings', $this->project->id)) {
+            abort(403);
+        }
+        $this->validate(['tplName' => ['required', 'string', 'max:100'], 'tplDescription' => ['required', 'string']]);
+        TicketTemplate::create([
+            'project_id' => $this->project->id,
+            'name' => $this->tplName,
+            'default_severity' => $this->tplSeverity,
+            'default_priority' => 'p2',
+            'description_template' => $this->tplDescription,
+            'created_by' => auth()->id(),
+        ]);
+        $this->reset(['tplName', 'tplDescription']);
+        $this->dispatch('toast', message: 'Ticket template saved.');
+    }
+
     public function render()
     {
         return view('livewire.projects.project-detail', [
             'members' => $this->project->members()->with(['user', 'role'])->get(),
             'modules' => $this->project->modules()->orderBy('name')->get(),
             'environments' => $this->project->environments()->orderBy('name')->get(),
+            'customFields' => ProjectCustomField::where('project_id', $this->project->id)->get(),
+            'tags' => Tag::where('project_id', $this->project->id)->get(),
+            'templates' => TicketTemplate::where('project_id', $this->project->id)->get(),
             'allUsers' => User::where('is_active', true)->orderBy('name')->get(['id', 'name', 'email']),
             'roles' => Role::where('project_id', 0)->orderBy('name')->get(['id', 'name']),
         ]);

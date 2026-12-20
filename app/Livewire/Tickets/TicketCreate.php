@@ -3,6 +3,7 @@
 namespace App\Livewire\Tickets;
 
 use App\Models\Project;
+use App\Models\ProjectCustomField;
 use App\Models\ProjectEnvironment;
 use App\Models\ProjectModule;
 use App\Models\ProjectPriority;
@@ -11,6 +12,7 @@ use App\Models\Release;
 use App\Models\SystemSetting;
 use App\Models\Ticket;
 use App\Models\TicketAttachment;
+use App\Models\TicketTemplate;
 use App\Services\TicketLifecycleService;
 use Livewire\Attributes\Layout;
 use Livewire\Component;
@@ -34,6 +36,13 @@ class TicketCreate extends Component
     public string $expected_result = '';
     public string $actual_result = '';
     public array $attachments = [];
+
+    // v2: Templates, Parent, Custom Fields, Draft Autosave
+    public string $template_id = '';
+    public string $parent_id = '';
+    public array $customFieldValues = [];
+    public ?int $draftTicketId = null;
+    public ?string $autosavedAt = null;
 
     public function mount(): void
     {
@@ -83,6 +92,73 @@ class TicketCreate extends Component
         }
     }
 
+    public function applyTemplate(string $templateId): void
+    {
+        if ($templateId === '') {
+            return;
+        }
+        $tpl = TicketTemplate::find((int) $templateId);
+        if (! $tpl) {
+            return;
+        }
+        $this->severity = $tpl->default_severity;
+        $this->priority = $tpl->default_priority;
+        if ($tpl->title_prefix && ! str_starts_with($this->title, $tpl->title_prefix)) {
+            $this->title = $tpl->title_prefix.' '.$this->title;
+        }
+        $this->description = $tpl->description_template;
+        if ($tpl->steps_template) {
+            $this->steps_to_reproduce = $tpl->steps_template;
+        }
+        if ($tpl->expected_template) {
+            $this->expected_result = $tpl->expected_template;
+        }
+        $this->dispatch('toast', message: "Applied template: {$tpl->name}");
+    }
+
+    public function autosaveDraft(TicketLifecycleService $lifecycle): void
+    {
+        $user = auth()->user();
+        if (! $this->project_id || ! $this->module_id || trim($this->title) === '' || trim($this->description) === '') {
+            return;
+        }
+        $projectId = (int) $this->project_id;
+        if (! $user->canAccessProject($projectId) || ! $user->hasScopedPermission('ticket.create', $projectId)) {
+            return;
+        }
+
+        if ($this->draftTicketId && ($draft = Ticket::where('id', $this->draftTicketId)->where('status', Ticket::STATUS_DRAFT)->first())) {
+            $draft->update([
+                'title' => trim($this->title),
+                'description' => \App\Services\HtmlSanitizer::clean($this->description),
+                'steps_to_reproduce' => \App\Services\HtmlSanitizer::clean($this->steps_to_reproduce),
+                'expected_result' => \App\Services\HtmlSanitizer::clean($this->expected_result),
+                'actual_result' => \App\Services\HtmlSanitizer::clean($this->actual_result),
+                'severity' => $this->severity,
+                'priority' => $this->priority,
+                'custom_fields' => $this->customFieldValues,
+            ]);
+        } else {
+            $draft = $lifecycle->createTicket($user, [
+                'project_id' => $projectId,
+                'module_id' => (int) $this->module_id,
+                'environment_id' => $this->environment_id ? (int) $this->environment_id : null,
+                'release_id' => $this->release_id ? (int) $this->release_id : null,
+                'build_version' => $this->build_version ?: null,
+                'severity' => $this->severity,
+                'priority' => $this->priority,
+                'title' => $this->title,
+                'description' => $this->description,
+                'steps_to_reproduce' => $this->steps_to_reproduce,
+                'expected_result' => $this->expected_result,
+                'actual_result' => $this->actual_result,
+            ], true);
+            $this->draftTicketId = $draft->id;
+        }
+
+        $this->autosavedAt = now()->format('H:i:s');
+    }
+
     public function submit(bool $asDraft, TicketLifecycleService $lifecycle)
     {
         $user = auth()->user();
@@ -124,6 +200,16 @@ class TicketCreate extends Component
             'expected_result' => $this->expected_result,
             'actual_result' => $this->actual_result,
         ], $asDraft);
+
+        $ticket->update([
+            'parent_id' => $this->parent_id ? (int) $this->parent_id : null,
+            'template_id' => $this->template_id ? (int) $this->template_id : null,
+            'custom_fields' => ! empty($this->customFieldValues) ? $this->customFieldValues : null,
+        ]);
+
+        if ($this->draftTicketId) {
+            Ticket::where('id', $this->draftTicketId)->where('status', Ticket::STATUS_DRAFT)->delete();
+        }
 
         foreach ($this->attachments as $file) {
             $path = $file->store('ticket-attachments', 'local');
@@ -167,6 +253,9 @@ class TicketCreate extends Component
             'modules' => $modules,
             'environments' => $environments,
             'releases' => $releases,
+            'templates' => $this->project_id ? TicketTemplate::where('project_id', (int) $this->project_id)->orWhereNull('project_id')->get() : collect(),
+            'customFields' => $this->project_id ? ProjectCustomField::where('project_id', (int) $this->project_id)->where('is_active', true)->get() : collect(),
+            'parentTickets' => $this->project_id ? Ticket::where('project_id', (int) $this->project_id)->whereNull('parent_id')->latest()->limit(30)->get(['id', 'ticket_no', 'title']) : collect(),
             'severities' => ProjectSeverity::whereNull('project_id')->orderBy('sort_order')->get(),
             'priorities' => ProjectPriority::whereNull('project_id')->orderBy('sort_order')->get(),
             'duplicates' => $duplicates,

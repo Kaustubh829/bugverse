@@ -1,11 +1,15 @@
 <div class="h-[calc(100vh-7.5rem)] flex bv-card overflow-hidden"
      x-data="{
          groupId: @entangle('activeGroupId'),
+         mobilePane: '{{ $activeGroupId ? 'chat' : 'groups' }}',
          typingUser: null,
          typingTimer: null,
          init() {
              this.subscribe(this.groupId);
-             this.$watch('groupId', (val) => this.subscribe(val));
+             this.$watch('groupId', (val) => {
+                 this.subscribe(val);
+                 if (val) this.mobilePane = 'chat';
+             });
          },
          subscribe(id) {
              if (!id || !window.Echo) return;
@@ -23,7 +27,8 @@
      wire:poll.5s>
 
     {{-- Left Sidebar: Groups --}}
-    <div class="w-64 sm:w-72 border-r border-bv-border flex flex-col bg-bv-surface shrink-0">
+    <div :class="mobilePane === 'groups' ? 'flex w-full md:w-72' : 'hidden md:flex md:w-72'"
+         class="border-r border-bv-border flex-col bg-bv-surface shrink-0">
         <div class="p-3 border-b border-bv-border flex items-center justify-between">
             <h1 class="text-xs font-semibold uppercase tracking-wider text-bv-text">Discussion Groups</h1>
             @scopedcan('group.create')
@@ -79,45 +84,79 @@
 
     {{-- Main Chat Area --}}
     @if($activeGroup)
-        <div class="flex-1 flex flex-col min-w-0 bg-bv-bg/50">
+        <div :class="mobilePane === 'chat' ? 'flex' : 'hidden md:flex'"
+             class="flex-1 flex-col min-w-0 bg-bv-bg/50">
             {{-- Group Header --}}
-            <div class="px-4 py-2.5 bg-bv-surface border-b border-bv-border flex items-center justify-between gap-3 shrink-0">
-                <div class="min-w-0">
-                    <div class="flex items-center gap-2">
-                        <span class="font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded bg-bv-accent-soft text-bv-accent">{{ $activeGroup->project->code }}</span>
-                        <h2 class="text-sm font-semibold text-bv-text truncate">{{ $activeGroup->name }}</h2>
+            <div class="px-3 sm:px-4 py-2.5 bg-bv-surface border-b border-bv-border flex flex-wrap items-center justify-between gap-2 shrink-0">
+                <div class="flex items-center gap-2 min-w-0">
+                    <button type="button" @click="mobilePane = 'groups'" class="md:hidden p-1 rounded border border-bv-border text-bv-muted hover:text-bv-text" title="Back to groups">
+                        <i data-lucide="arrow-left" class="w-4 h-4"></i>
+                    </button>
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-2">
+                            <span class="font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded bg-bv-accent-soft text-bv-accent shrink-0">{{ $activeGroup->project->code }}</span>
+                            <h2 class="text-sm font-semibold text-bv-text truncate">{{ $activeGroup->name }}</h2>
+                        </div>
+                        <p class="text-[11px] text-bv-subtle">{{ $activeGroup->activeMembers->count() }} members</p>
                     </div>
-                    <p class="text-[11px] text-bv-subtle">{{ $activeGroup->activeMembers->count() }} members</p>
                 </div>
 
-                <div class="flex items-center gap-2">
-                    <input wire:model.live.debounce.250ms="messageSearch" type="text" placeholder="Search messages..." class="bv-input w-40 py-1 text-xs">
-                    <button wire:click="$toggle('showGroupInfo')" class="bv-btn-secondary py-1">
-                        <i data-lucide="users" class="w-3.5 h-3.5"></i> Members
+                <div class="flex items-center gap-1.5">
+                    <button wire:click="$toggle('onlyStarred')" class="bv-btn-secondary py-1 text-[11px] {{ $onlyStarred ? 'bg-amber-50 text-amber-700 border-amber-300' : '' }}" title="Starred messages">★</button>
+                    <button wire:click="$toggle('onlyAttachments')" class="bv-btn-secondary py-1 text-[11px] {{ $onlyAttachments ? 'bg-bv-accent-soft text-bv-accent' : '' }}" title="With attachments">Files</button>
+                    <input wire:model.live.debounce.250ms="messageSearch" type="text" placeholder="Search..." class="bv-input w-24 sm:w-36 py-1 text-xs">
+                    <button wire:click="$toggle('showGroupInfo')" class="bv-btn-secondary py-1 shrink-0">
+                        <i data-lucide="users" class="w-3.5 h-3.5"></i> <span class="hidden sm:inline">Info</span>
                     </button>
                 </div>
             </div>
 
+            {{-- Pinned Messages Banner --}}
+            @if($pinnedMessages->isNotEmpty())
+                <div class="px-4 py-1.5 bg-amber-50/70 dark:bg-amber-950/30 border-b border-bv-border text-[11px] flex items-center justify-between gap-2">
+                    <span class="truncate"><strong>Pinned:</strong> {{ $pinnedMessages->first()->sender?->name }} — {{ str()->limit($pinnedMessages->first()->body, 90) }}</span>
+                    <span class="font-mono text-[10px] text-bv-subtle shrink-0">{{ $pinnedMessages->count() }} pinned</span>
+                </div>
+            @endif
+
             {{-- Messages Stream --}}
-            <div class="flex-1 overflow-y-auto p-4 space-y-3" id="chatScrollArea">
+            <div class="flex-1 overflow-y-auto overflow-x-hidden p-3 sm:p-4 space-y-3" id="chatScrollArea">
+                @php $lastDate = null; @endphp
                 @foreach($messages as $msg)
-                    @php $isMine = $msg->sender_id === auth()->id(); @endphp
-                    <div class="flex {{ $isMine ? 'justify-end' : 'justify-start' }}">
-                        <div class="max-w-lg {{ $isMine ? 'bg-bv-accent text-white' : 'bg-bv-surface border border-bv-border text-bv-text' }} rounded-xl px-3.5 py-2.5 shadow-bv-sm space-y-1.5">
+                    @php
+                        $isMine = $msg->sender_id === auth()->id();
+                        $msgDate = $msg->created_at->toDateString();
+                        $dateLabel = $msg->created_at->isToday() ? 'Today' : ($msg->created_at->isYesterday() ? 'Yesterday' : $msg->created_at->format('M d, Y'));
+                    @endphp
+                    @if($lastDate !== $msgDate)
+                        @php $lastDate = $msgDate; @endphp
+                        <div class="flex justify-center my-2">
+                            <span class="px-2.5 py-0.5 rounded-full bg-bv-elevated border border-bv-border text-[10px] font-medium text-bv-subtle">{{ $dateLabel }}</span>
+                        </div>
+                    @endif
+                    <div id="msg-{{ $msg->id }}" class="flex {{ $isMine ? 'justify-end' : 'justify-start' }}">
+                        <div class="max-w-[92%] sm:max-w-lg min-w-0 {{ $isMine ? 'bg-bv-accent text-white' : 'bg-bv-surface border border-bv-border text-bv-text' }} rounded-xl px-3.5 py-2.5 shadow-bv-sm space-y-1.5">
                             <div class="flex items-center justify-between gap-3 text-[10px] {{ $isMine ? 'text-white/80' : 'text-bv-subtle' }}">
                                 <span class="font-semibold">{{ $msg->sender?->name }}</span>
-                                <span>{{ $msg->created_at->format('H:i') }}</span>
+                                <span>{{ $msg->created_at->format('H:i') }} @if($msg->edited_at) (edited) @endif</span>
                             </div>
 
                             @if($msg->replyTo)
-                                <div class="text-[11px] px-2 py-1 rounded {{ $isMine ? 'bg-white/15 text-white/90' : 'bg-bv-elevated text-bv-muted' }} border-l-2 border-current">
+                                <a href="#msg-{{ $msg->replyTo->id }}"
+                                   class="block text-[11px] px-2 py-1 rounded {{ $isMine ? 'bg-white/15 text-white/90' : 'bg-bv-elevated text-bv-muted' }} border-l-2 border-current hover:opacity-90">
                                     <span class="font-semibold">{{ $msg->replyTo->sender?->name }}:</span>
                                     {{ $msg->replyTo->trashed() ? 'Deleted message' : str()->limit($msg->replyTo->body, 70) }}
-                                </div>
+                                </a>
                             @endif
 
                             @if($msg->trashed())
                                 <p class="text-xs italic opacity-75">This message was deleted by user.</p>
+                            @elseif($editingMessageId === $msg->id)
+                                <form wire:submit="saveEdit" class="flex gap-1.5">
+                                    <input wire:model="editingBody" type="text" class="bv-input text-xs text-bv-text flex-1">
+                                    <button type="submit" class="bv-btn-secondary py-1 text-[11px]">Save</button>
+                                    <button type="button" wire:click="$set('editingMessageId', null)" class="text-[11px]">Cancel</button>
+                                </form>
                             @else
                                 @if($msg->body)
                                     <p class="text-xs whitespace-pre-wrap leading-relaxed">{{ $msg->body }}</p>
@@ -157,6 +196,11 @@
                                     </div>
                                     <div class="flex items-center gap-2 {{ $isMine ? 'text-white/80' : 'text-bv-subtle' }}">
                                         <button wire:click="$set('replyToId', {{ $msg->id }})" class="hover:underline">Reply</button>
+                                        <button wire:click="togglePin({{ $msg->id }})" class="hover:underline">{{ $msg->is_pinned ? 'Unpin' : 'Pin' }}</button>
+                                        <button wire:click="toggleStar({{ $msg->id }})" class="hover:underline">{{ $msg->stars->contains('user_id', auth()->id()) ? '★' : '☆' }}</button>
+                                        @if($isMine)
+                                            <button wire:click="startEdit({{ $msg->id }})" class="hover:underline">Edit</button>
+                                        @endif
                                         @if($isMine || auth()->user()->hasScopedPermission('group.moderate', $activeGroup->project_id))
                                             <button wire:click="deleteMessage({{ $msg->id }})" class="hover:underline">Delete</button>
                                         @endif
@@ -203,14 +247,29 @@
             </form>
         </div>
 
-        {{-- Group Members Drawer --}}
+        {{-- Group Info, Members & Shared Media Drawer --}}
         @if($showGroupInfo)
-            <div class="w-64 border-l border-bv-border bg-bv-surface p-3 flex flex-col gap-3 overflow-y-auto shrink-0">
+            <div class="fixed inset-y-0 right-0 z-40 w-72 md:static md:w-64 border-l border-bv-border bg-bv-surface p-3 flex flex-col gap-3 overflow-y-auto shrink-0 shadow-bv-md md:shadow-none">
                 <div class="flex items-center justify-between">
-                    <h3 class="text-xs font-semibold uppercase tracking-wider text-bv-text">Members</h3>
+                    <div class="flex gap-2 text-xs">
+                        <button wire:click="$set('drawerTab', 'members')" class="font-semibold {{ $drawerTab === 'members' ? 'text-bv-accent' : 'text-bv-subtle' }}">Members</button>
+                        <button wire:click="$set('drawerTab', 'media')" class="font-semibold {{ $drawerTab === 'media' ? 'text-bv-accent' : 'text-bv-subtle' }}">Media ({{ $sharedMedia->count() }})</button>
+                    </div>
                     <button wire:click="$set('showGroupInfo', false)" class="text-xs text-bv-subtle">&times;</button>
                 </div>
 
+                @if($drawerTab === 'media')
+                    <div class="space-y-2 text-xs">
+                        @forelse($sharedMedia as $media)
+                            <a href="{{ route('attachments.chat.download', $media) }}" class="block p-2 rounded bg-bv-elevated border border-bv-border hover:border-bv-accent truncate">
+                                <span class="font-medium block truncate">{{ $media->original_name }}</span>
+                                <span class="text-[10px] text-bv-subtle">{{ strtoupper($media->media_type) }}</span>
+                            </a>
+                        @empty
+                            <p class="text-bv-subtle text-center py-4">No shared files yet.</p>
+                        @endforelse
+                    </div>
+                @else
                 @can('manageMembers', $activeGroup)
                     <form wire:submit="addMember" class="space-y-1.5 pb-3 border-b border-bv-border">
                         <select wire:model="addMemberUserId" class="bv-input text-xs">
@@ -238,6 +297,7 @@
                         </div>
                     @endforeach
                 </div>
+                @endif
             </div>
         @endif
     @else

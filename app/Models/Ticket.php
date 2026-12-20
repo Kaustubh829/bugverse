@@ -53,6 +53,8 @@ class Ticket extends Model
         'priority',
         'status',
         'release_id',
+        'parent_id',
+        'template_id',
         'raised_by',
         'current_assignee_id',
         'reopen_count',
@@ -64,6 +66,7 @@ class Ticket extends Model
         'sla_due_at',
         'resolution_note',
         'invalid_reason',
+        'custom_fields',
         'workflow_version_id',
     ];
 
@@ -76,6 +79,7 @@ class Ticket extends Model
             'resolved_at' => 'datetime',
             'closed_at' => 'datetime',
             'sla_due_at' => 'datetime',
+            'custom_fields' => 'array',
         ];
     }
 
@@ -142,6 +146,36 @@ class Ticket extends Model
     public function approvalRequests(): HasMany
     {
         return $this->hasMany(ApprovalRequest::class)->orderByDesc('created_at');
+    }
+
+    public function parent(): BelongsTo
+    {
+        return $this->belongsTo(Ticket::class, 'parent_id');
+    }
+
+    public function children(): HasMany
+    {
+        return $this->hasMany(Ticket::class, 'parent_id');
+    }
+
+    public function relationships(): HasMany
+    {
+        return $this->hasMany(TicketRelationship::class, 'ticket_id');
+    }
+
+    public function watchers(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'ticket_watchers')->withPivot('created_at');
+    }
+
+    public function bookmarkers(): BelongsToMany
+    {
+        return $this->belongsToMany(User::class, 'ticket_bookmarks')->withPivot('created_at');
+    }
+
+    public function tags(): BelongsToMany
+    {
+        return $this->belongsToMany(Tag::class, 'ticket_tags');
     }
 
     public function isClosed(): bool

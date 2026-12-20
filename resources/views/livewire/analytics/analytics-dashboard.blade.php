@@ -14,42 +14,44 @@
     </div>
 
     {{-- Filter Bar --}}
-    <div class="bv-card p-3 grid grid-cols-2 sm:grid-cols-4 lg:grid-cols-7 gap-2 text-xs">
-        <select wire:model.live="projectId" class="bv-input">
-            <option value="">All Projects</option>
-            @foreach($projects as $p)
-                <option value="{{ $p->id }}">{{ $p->code }} — {{ $p->name }}</option>
-            @endforeach
-        </select>
-        <select wire:model.live="developerId" class="bv-input">
-            <option value="">All Developers</option>
-            @foreach($users as $u)
-                <option value="{{ $u->id }}">{{ $u->name }}</option>
-            @endforeach
-        </select>
-        <select wire:model.live="testerId" class="bv-input">
-            <option value="">All QA Testers</option>
-            @foreach($users as $u)
-                <option value="{{ $u->id }}">{{ $u->name }}</option>
-            @endforeach
-        </select>
-        <select wire:model.live="severity" class="bv-input">
-            <option value="">All Severities</option>
-            <option value="critical">Critical</option>
-            <option value="high">High</option>
-            <option value="medium">Medium</option>
-            <option value="low">Low</option>
-        </select>
-        <select wire:model.live="moduleId" class="bv-input">
-            <option value="">All Modules</option>
-            @foreach($modules as $m)
-                <option value="{{ $m->id }}">{{ $m->name }}</option>
-            @endforeach
-        </select>
-        <input wire:model.live="dateFrom" type="date" class="bv-input" title="From">
-        <div class="flex gap-1">
-            <input wire:model.live="dateTo" type="date" class="bv-input flex-1" title="To">
-            <button wire:click="resetFilters" class="bv-btn-secondary px-2" title="Reset">&times;</button>
+    <div class="bv-card p-3 space-y-2 text-xs">
+        <div class="grid grid-cols-2 sm:grid-cols-4 gap-2">
+            <select wire:model.live="projectId" class="bv-input">
+                <option value="">All Projects</option>
+                @foreach($projects as $p)
+                    <option value="{{ $p->id }}">{{ $p->code }} — {{ $p->name }}</option>
+                @endforeach
+            </select>
+            <select wire:model.live="developerId" class="bv-input">
+                <option value="">All Developers</option>
+                @foreach($users as $u)
+                    <option value="{{ $u->id }}">{{ $u->name }}</option>
+                @endforeach
+            </select>
+            <select wire:model.live="testerId" class="bv-input">
+                <option value="">All QA Testers</option>
+                @foreach($users as $u)
+                    <option value="{{ $u->id }}">{{ $u->name }}</option>
+                @endforeach
+            </select>
+            <select wire:model.live="severity" class="bv-input">
+                <option value="">All Severities</option>
+                <option value="critical">Critical</option>
+                <option value="high">High</option>
+                <option value="medium">Medium</option>
+                <option value="low">Low</option>
+            </select>
+            <select wire:model.live="moduleId" class="bv-input">
+                <option value="">All Modules</option>
+                @foreach($modules as $m)
+                    <option value="{{ $m->id }}">{{ $m->name }}</option>
+                @endforeach
+            </select>
+            <input wire:model.live="dateFrom" type="date" class="bv-input" title="From date">
+            <div class="flex items-center gap-1.5 min-w-0">
+                <input wire:model.live="dateTo" type="date" class="bv-input min-w-0 flex-1" title="To date">
+                <button wire:click="resetFilters" class="bv-btn-secondary px-2.5 shrink-0" title="Reset filters">Reset</button>
+            </div>
         </div>
     </div>
 
@@ -230,6 +232,74 @@
             </div>
         </div>
     </div>
+
+    {{-- Bugverse 2.0: Severity Turnaround, Module Concentration & Approval Bottlenecks (Drill-Down) --}}
+    <div class="grid grid-cols-1 lg:grid-cols-3 gap-4">
+        <div class="bv-card overflow-hidden">
+            <div class="px-4 py-3 border-b border-bv-border">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-bv-text">Severity Turnaround (Drill-Down)</h2>
+            </div>
+            <table class="w-full">
+                <thead>
+                    <tr><th class="bv-table-th">Severity</th><th class="bv-table-th text-right">Count</th><th class="bv-table-th text-right">Avg Cycle</th><th class="bv-table-th text-right">P90</th></tr>
+                </thead>
+                <tbody>
+                    @foreach($severityTurnaround as $st)
+                        <tr class="hover:bg-bv-elevated/50 cursor-pointer" wire:click="$set('severity', '{{ $st['severity'] }}')">
+                            <td class="bv-table-td"><x-severity-badge :severity="$st['severity']" /></td>
+                            <td class="bv-table-td text-right font-mono">{{ $st['count'] }}</td>
+                            <td class="bv-table-td text-right font-mono">{{ $st['avg'] }}h</td>
+                            <td class="bv-table-td text-right font-mono">{{ $st['p90'] }}h</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+
+        <div class="bv-card overflow-hidden">
+            <div class="px-4 py-3 border-b border-bv-border">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-bv-text">Module Bug Concentration</h2>
+            </div>
+            <table class="w-full">
+                <thead>
+                    <tr><th class="bv-table-th">Module</th><th class="bv-table-th text-right">Total</th><th class="bv-table-th text-right">Open</th><th class="bv-table-th text-right">Crit/High</th></tr>
+                </thead>
+                <tbody>
+                    @foreach($moduleConcentration as $mc)
+                        <tr>
+                            <td class="bv-table-td font-medium">{{ $mc['module_name'] }}</td>
+                            <td class="bv-table-td text-right font-mono">{{ $mc['total'] }}</td>
+                            <td class="bv-table-td text-right font-mono">{{ $mc['open'] }}</td>
+                            <td class="bv-table-td text-right font-mono text-rose-600">{{ $mc['critical_high'] }}</td>
+                        </tr>
+                    @endforeach
+                </tbody>
+            </table>
+        </div>
+
+        <div class="bv-card overflow-hidden">
+            <div class="px-4 py-3 border-b border-bv-border">
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-bv-text">Approval Bottlenecks</h2>
+            </div>
+            <table class="w-full">
+                <thead>
+                    <tr><th class="bv-table-th">Step</th><th class="bv-table-th text-right">Total</th><th class="bv-table-th text-right">Pending</th><th class="bv-table-th text-right">Avg Wait</th></tr>
+                </thead>
+                <tbody>
+                    @forelse($approvalBottlenecks as $ab)
+                        <tr>
+                            <td class="bv-table-td font-medium">{{ $ab['step_name'] }}</td>
+                            <td class="bv-table-td text-right font-mono">{{ $ab['total'] }}</td>
+                            <td class="bv-table-td text-right font-mono">{{ $ab['pending'] }}</td>
+                            <td class="bv-table-td text-right font-mono">{{ $ab['avg_wait_hours'] }}h</td>
+                        </tr>
+                    @empty
+                        <tr><td colspan="4" class="bv-table-td text-center py-6 text-bv-subtle">No approval data.</td></tr>
+                    @endforelse
+                </tbody>
+            </table>
+        </div>
+    </div>
 </div>
 
 @push('scripts')
@@ -260,10 +330,11 @@
             const existingFun = Chart.getChart(funCtx);
             if (existingFun) existingFun.destroy();
             const funData = @json($metrics['status_funnel']);
+            const statusLabels = @json(\App\Models\Ticket::STATUS_LABELS);
             new Chart(funCtx, {
                 type: 'bar',
                 data: {
-                    labels: Object.keys(funData),
+                    labels: Object.keys(funData).map(k => statusLabels[k] || k),
                     datasets: [{ label: 'Tickets', data: Object.values(funData), backgroundColor: '#5B5BD6', borderRadius: 4 }]
                 },
                 options: {

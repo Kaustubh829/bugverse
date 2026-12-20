@@ -23,6 +23,9 @@
         <button wire:click="$set('tab', 'modules')" class="pb-2 font-medium border-b-2 transition-colors {{ $tab === 'modules' ? 'border-bv-accent text-bv-accent' : 'border-transparent text-bv-muted hover:text-bv-text' }}">
             Modules &amp; Environments
         </button>
+        <button wire:click="$set('tab', 'fields')" class="pb-2 font-medium border-b-2 transition-colors {{ $tab === 'fields' ? 'border-bv-accent text-bv-accent' : 'border-transparent text-bv-muted hover:text-bv-text' }}">
+            Custom Fields, Tags &amp; Templates
+        </button>
         @scopedcan('project.edit', $project)
         <button wire:click="$set('tab', 'settings')" class="pb-2 font-medium border-b-2 transition-colors {{ $tab === 'settings' ? 'border-bv-accent text-bv-accent' : 'border-transparent text-bv-muted hover:text-bv-text' }}">
             Project Settings
@@ -122,6 +125,83 @@
                     @foreach($environments as $env)
                         <span class="px-2.5 py-1 rounded-md bg-bv-elevated border border-bv-border text-xs">{{ $env->name }}</span>
                     @endforeach
+                </div>
+            </div>
+        </div>
+    @elseif($tab === 'fields')
+        <div class="grid grid-cols-1 lg:grid-cols-3 gap-4 text-xs">
+            <div class="bv-card p-4 space-y-3">
+                <h2 class="font-semibold uppercase tracking-wider text-bv-text">Custom Fields</h2>
+                @scopedcan('project.manage_settings', $project)
+                    <form wire:submit="addCustomField" class="space-y-2 pb-3 border-b border-bv-border">
+                        <input wire:model="cfName" type="text" placeholder="Field name (e.g. Browser)" class="bv-input">
+                        <select wire:model.live="cfType" class="bv-input">
+                            <option value="text">Text</option>
+                            <option value="number">Number</option>
+                            <option value="select">Dropdown</option>
+                            <option value="date">Date</option>
+                        </select>
+                        @if($cfType === 'select')
+                            <input wire:model="cfOptions" type="text" placeholder="Options (comma-separated)" class="bv-input">
+                        @endif
+                        <label class="flex items-center gap-1.5"><input type="checkbox" wire:model="cfRequired" class="rounded border-bv-border"> Required</label>
+                        <button type="submit" class="bv-btn-primary w-full">Add Field</button>
+                    </form>
+                @endscopedcan
+                <div class="space-y-1.5">
+                    @forelse($customFields as $cf)
+                        <div class="flex justify-between px-2.5 py-1.5 rounded bg-bv-elevated border border-bv-border">
+                            <span class="font-medium">{{ $cf->name }}</span>
+                            <span class="font-mono text-bv-subtle">{{ $cf->field_type }}{{ $cf->is_required ? '*' : '' }}</span>
+                        </div>
+                    @empty
+                        <p class="text-bv-subtle">No custom fields.</p>
+                    @endforelse
+                </div>
+            </div>
+
+            <div class="bv-card p-4 space-y-3">
+                <h2 class="font-semibold uppercase tracking-wider text-bv-text">Project Tags</h2>
+                @scopedcan('project.manage_settings', $project)
+                    <form wire:submit="addTag" class="flex gap-2 pb-3 border-b border-bv-border">
+                        <input wire:model="newTagName" type="text" placeholder="Tag name..." class="bv-input flex-1">
+                        <input wire:model="newTagColor" type="color" class="w-9 h-8 rounded border border-bv-border">
+                        <button type="submit" class="bv-btn-primary">Add</button>
+                    </form>
+                @endscopedcan
+                <div class="flex flex-wrap gap-1.5">
+                    @forelse($tags as $tag)
+                        <span style="border-color: {{ $tag->color }}; color: {{ $tag->color }}" class="px-2 py-0.5 rounded-full border text-[11px] font-medium">{{ $tag->name }}</span>
+                    @empty
+                        <p class="text-bv-subtle">No tags configured.</p>
+                    @endforelse
+                </div>
+            </div>
+
+            <div class="bv-card p-4 space-y-3">
+                <h2 class="font-semibold uppercase tracking-wider text-bv-text">Ticket Templates</h2>
+                @scopedcan('project.manage_settings', $project)
+                    <form wire:submit="addTemplate" class="space-y-2 pb-3 border-b border-bv-border">
+                        <input wire:model="tplName" type="text" placeholder="Template name..." class="bv-input">
+                        <select wire:model="tplSeverity" class="bv-input">
+                            <option value="critical">Critical</option>
+                            <option value="high">High</option>
+                            <option value="medium">Medium</option>
+                            <option value="low">Low</option>
+                        </select>
+                        <textarea wire:model="tplDescription" rows="2" placeholder="Default description..." class="bv-input"></textarea>
+                        <button type="submit" class="bv-btn-primary w-full">Save Template</button>
+                    </form>
+                @endscopedcan
+                <div class="space-y-1.5">
+                    @forelse($templates as $tpl)
+                        <div class="px-2.5 py-1.5 rounded bg-bv-elevated border border-bv-border">
+                            <p class="font-medium">{{ $tpl->name }}</p>
+                            <p class="text-[11px] text-bv-subtle">Default: {{ $tpl->default_severity }}</p>
+                        </div>
+                    @empty
+                        <p class="text-bv-subtle">No templates.</p>
+                    @endforelse
                 </div>
             </div>
         </div>

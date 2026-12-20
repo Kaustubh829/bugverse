@@ -15,7 +15,24 @@ class TicketAttachment extends Model
         'size',
         'mime',
         'context',
+        'parent_attachment_id',
+        'is_annotated',
     ];
+
+    protected function casts(): array
+    {
+        return ['is_annotated' => 'boolean'];
+    }
+
+    public function isImage(): bool
+    {
+        return str_starts_with((string) $this->mime, 'image/');
+    }
+
+    public function isPdf(): bool
+    {
+        return $this->mime === 'application/pdf';
+    }
 
     public function ticket(): BelongsTo
     {

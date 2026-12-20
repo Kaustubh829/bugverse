@@ -29,17 +29,32 @@ document.addEventListener('livewire:initialized', () => {
     }
 });
 
-// Theme persistence
+// Theme persistence (light | dark | system)
 window.bugverseTheme = {
     get() {
         return localStorage.getItem('bugverse-theme') || 'light';
     },
+    resolve(theme) {
+        if (theme === 'system') {
+            return window.matchMedia('(prefers-color-scheme: dark)').matches ? 'dark' : 'light';
+        }
+        return theme;
+    },
     set(theme) {
         localStorage.setItem('bugverse-theme', theme);
-        document.documentElement.classList.toggle('dark', theme === 'dark');
-        window.dispatchEvent(new CustomEvent('theme-changed', { detail: { theme } }));
+        const effective = this.resolve(theme);
+        document.documentElement.classList.toggle('dark', effective === 'dark');
+        window.dispatchEvent(new CustomEvent('theme-changed', { detail: { theme, effective } }));
     },
     toggle() {
-        this.set(this.get() === 'dark' ? 'light' : 'dark');
+        const current = this.resolve(this.get());
+        this.set(current === 'dark' ? 'light' : 'dark');
     }
 };
+
+window.addEventListener('apply-personalization', (e) => {
+    if (e.detail?.theme) window.bugverseTheme.set(e.detail.theme);
+    if (e.detail?.density) {
+        document.body.classList.toggle('density-compact', e.detail.density === 'compact');
+    }
+});

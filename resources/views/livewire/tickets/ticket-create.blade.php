@@ -1,13 +1,60 @@
-<div class="max-w-4xl space-y-5">
+<div class="max-w-4xl space-y-5"
+     x-data="{
+         handlePaste(e) {
+             const items = e.clipboardData?.items || [];
+             for (const item of items) {
+                 if (item.type.startsWith('image/')) {
+                     const file = item.getAsFile();
+                     if (file) {
+                         @this.upload('attachments', file);
+                         window.dispatchEvent(new CustomEvent('toast', { detail: { message: 'Pasted screenshot attached!' } }));
+                     }
+                 }
+             }
+         }
+     }"
+     @paste.window="handlePaste($event)"
+     wire:poll.20s="autosaveDraft">
     <div class="flex items-center justify-between">
         <div>
             <h1 class="text-lg font-semibold text-bv-text tracking-tight">Raise Bug Ticket</h1>
-            <p class="text-xs text-bv-muted">Provide clear reproduction steps and environment context for fast triage.</p>
+            <p class="text-xs text-bv-muted">
+                Provide clear reproduction steps. Paste screenshots directly (<kbd class="font-mono">Ctrl+V</kbd>).
+                @if($autosavedAt)
+                    <span class="ml-2 text-emerald-600 font-mono">Draft autosaved {{ $autosavedAt }}</span>
+                @endif
+            </p>
         </div>
         <a href="{{ route('tickets.index') }}" class="bv-btn-secondary">Cancel</a>
     </div>
 
     <div class="bv-card p-5 space-y-4">
+        @if($templates->isNotEmpty() || $parentTickets->isNotEmpty())
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3 pb-3 border-b border-bv-border">
+                @if($templates->isNotEmpty())
+                    <div>
+                        <label class="bv-label">Apply Ticket Template</label>
+                        <select wire:model="template_id" wire:change="applyTemplate($event.target.value)" class="bv-input">
+                            <option value="">None (blank)</option>
+                            @foreach($templates as $tpl)
+                                <option value="{{ $tpl->id }}">{{ $tpl->name }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                @endif
+                @if($parentTickets->isNotEmpty())
+                    <div>
+                        <label class="bv-label">Parent Ticket (optional)</label>
+                        <select wire:model="parent_id" class="bv-input">
+                            <option value="">None (standalone)</option>
+                            @foreach($parentTickets as $pt)
+                                <option value="{{ $pt->id }}">{{ $pt->ticket_no }} — {{ str()->limit($pt->title, 45) }}</option>
+                            @endforeach
+                        </select>
+                    </div>
+                @endif
+            </div>
+        @endif
         <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
             <div>
                 <label class="bv-label">Project *</label>
@@ -113,8 +160,33 @@
             </div>
         </div>
 
-        <div>
-            <label class="bv-label">Attachments (max {{ $maxFiles }} files, {{ $maxMb }} MB each)</label>
+        @if($customFields->isNotEmpty())
+            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-bv-border">
+                @foreach($customFields as $cf)
+                    <div>
+                        <label class="bv-label">{{ $cf->name }}{{ $cf->is_required ? ' *' : '' }}</label>
+                        @if($cf->field_type === 'select')
+                            <select wire:model="customFieldValues.{{ $cf->field_key }}" class="bv-input">
+                                <option value="">Select...</option>
+                                @foreach($cf->options ?? [] as $opt)
+                                    <option value="{{ $opt }}">{{ $opt }}</option>
+                                @endforeach
+                            </select>
+                        @else
+                            <input wire:model="customFieldValues.{{ $cf->field_key }}" type="{{ $cf->field_type }}" class="bv-input">
+                        @endif
+                    </div>
+                @endforeach
+            </div>
+        @endif
+
+        <div x-data="{ dragging: false }"
+             @dragover.prevent="dragging = true"
+             @dragleave.prevent="dragging = false"
+             @drop.prevent="dragging = false; if ($event.dataTransfer.files.length) { $wire.uploadMultiple('attachments', $event.dataTransfer.files); }"
+             :class="dragging ? 'border-bv-accent bg-bv-accent-soft/40' : 'border-bv-border'"
+             class="p-3 rounded-lg border-2 border-dashed transition-colors">
+            <label class="bv-label">Attachments — Drag &amp; drop, paste image, or browse (max {{ $maxFiles }} files, {{ $maxMb }} MB each)</label>
             <input wire:model="attachments" type="file" multiple class="block w-full text-xs text-bv-muted file:mr-3 file:py-1.5 file:px-3 file:rounded-md file:border file:border-bv-border file:text-xs file:font-medium file:bg-bv-elevated file:text-bv-text hover:file:bg-bv-border/60">
             @error('attachments') <p class="text-[11px] text-rose-600 mt-1">{{ $message }}</p> @enderror
             @error('attachments.*') <p class="text-[11px] text-rose-600 mt-1">{{ $message }}</p> @enderror

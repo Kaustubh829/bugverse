@@ -53,6 +53,9 @@ class AnalyticsDashboard extends Component
         $releaseStats = $analytics->getReleaseAnalytics($user, $filters);
         $ops = $analytics->getOperationalCounts($user, $filters);
         $trend = $analytics->getTrendSeries($user, $filters, 14);
+        $severityTurnaround = $analytics->getSeverityTurnaround($user, $filters);
+        $moduleConcentration = $analytics->getModuleConcentration($user, $filters);
+        $approvalBottlenecks = $analytics->getApprovalBottlenecks();
 
         $projects = $user->hasScopedPermission('project.manage_all')
             ? Project::orderBy('name')->get(['id', 'code', 'name'])
@@ -67,6 +70,9 @@ class AnalyticsDashboard extends Component
             'releaseStats' => $releaseStats,
             'ops' => $ops,
             'trend' => $trend,
+            'severityTurnaround' => $severityTurnaround,
+            'moduleConcentration' => $moduleConcentration,
+            'approvalBottlenecks' => $approvalBottlenecks,
             'projects' => $projects,
             'modules' => $modules,
             'users' => User::where('is_active', true)->orderBy('name')->get(['id', 'name']),

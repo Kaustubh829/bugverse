@@ -18,11 +18,24 @@ class ChatMessage extends Model
         'ticket_id',
         'reply_to_id',
         'mentions',
+        'is_pinned',
+        'edited_at',
+        'edit_history',
     ];
 
     protected function casts(): array
     {
-        return ['mentions' => 'array'];
+        return [
+            'mentions' => 'array',
+            'is_pinned' => 'boolean',
+            'edited_at' => 'datetime',
+            'edit_history' => 'array',
+        ];
+    }
+
+    public function stars(): HasMany
+    {
+        return $this->hasMany(ChatMessageStar::class, 'message_id');
     }
 
     public function group(): BelongsTo

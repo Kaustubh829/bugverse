@@ -28,12 +28,45 @@ class UserSettings extends Component
 
     public array $prefs = [];
 
+    // Personalization
+    public string $theme = 'light';
+    public string $density = 'comfortable';
+    public string $defaultProjectId = '';
+    public string $defaultTicketView = 'list';
+    public array $pinnedNav = ['overview', 'workspace', 'tickets.index', 'tickets.kanban', 'discussions.index'];
+
     public function mount(): void
     {
         $user = auth()->user();
         $this->name = $user->name;
         $this->job_title = (string) $user->job_title;
         $this->prefs = $user->notification_preferences ?? $this->defaultPrefs();
+        $this->theme = (string) $user->pref('theme', 'light');
+        $this->density = (string) $user->pref('density', 'comfortable');
+        $this->defaultProjectId = (string) ($user->pref('default_project_id', '') ?? '');
+        $this->defaultTicketView = (string) $user->pref('default_ticket_view', 'list');
+        $this->pinnedNav = (array) $user->pref('pinned_nav', ['overview', 'workspace', 'tickets.index', 'tickets.kanban', 'discussions.index']);
+    }
+
+    public function savePersonalization(): void
+    {
+        $user = auth()->user();
+        $existing = $user->preferences ?? [];
+        $updated = array_merge($existing, [
+            'theme' => in_array($this->theme, ['light', 'dark', 'system'], true) ? $this->theme : 'light',
+            'density' => in_array($this->density, ['compact', 'comfortable'], true) ? $this->density : 'comfortable',
+            'default_project_id' => $this->defaultProjectId ? (int) $this->defaultProjectId : null,
+            'default_ticket_view' => in_array($this->defaultTicketView, ['list', 'kanban'], true) ? $this->defaultTicketView : 'list',
+            'pinned_nav' => array_values($this->pinnedNav),
+        ]);
+
+        $user->update(['preferences' => $updated]);
+        if ($updated['default_project_id']) {
+            session(['active_project_id' => $updated['default_project_id']]);
+        }
+
+        $this->dispatch('apply-personalization', theme: $updated['theme'], density: $updated['density']);
+        $this->dispatch('toast', message: 'Workspace personalization saved.');
     }
 
     private function defaultPrefs(): array
@@ -143,9 +176,14 @@ class UserSettings extends Component
             ->orderByDesc('last_activity')
             ->get();
 
+        $projects = auth()->user()->hasScopedPermission('project.manage_all')
+            ? \App\Models\Project::orderBy('name')->get(['id', 'code', 'name'])
+            : auth()->user()->projects()->orderBy('name')->get(['projects.id', 'projects.code', 'projects.name']);
+
         return view('livewire.user-settings', [
             'sessions' => $sessions,
             'currentSessionId' => session()->getId(),
+            'projects' => $projects,
         ]);
     }
 }

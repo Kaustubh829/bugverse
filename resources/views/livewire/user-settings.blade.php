@@ -45,6 +45,78 @@
         </form>
     </div>
 
+    {{-- Personalization --}}
+    <form wire:submit="savePersonalization" class="bv-card p-4 space-y-4">
+        <div class="flex items-center justify-between">
+            <div>
+                <h2 class="text-xs font-semibold uppercase tracking-wider text-bv-text">Workspace Personalization</h2>
+                <p class="text-xs text-bv-muted mt-0.5">Saved to your account across devices.</p>
+            </div>
+            <button type="submit" class="bv-btn-primary">Save Personalization</button>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-4 gap-3 text-xs">
+            <div>
+                <label class="bv-label">Theme</label>
+                <select wire:model="theme" class="bv-input">
+                    <option value="light">Light</option>
+                    <option value="dark">Dark</option>
+                    <option value="system">System</option>
+                </select>
+            </div>
+            <div>
+                <label class="bv-label">Display Density</label>
+                <select wire:model="density" class="bv-input">
+                    <option value="comfortable">Comfortable</option>
+                    <option value="compact">Compact</option>
+                </select>
+            </div>
+            <div>
+                <label class="bv-label">Default Project</label>
+                <select wire:model="defaultProjectId" class="bv-input">
+                    <option value="">All Projects</option>
+                    @foreach($projects as $p)
+                        <option value="{{ $p->id }}">{{ $p->code }} — {{ $p->name }}</option>
+                    @endforeach
+                </select>
+            </div>
+            <div>
+                <label class="bv-label">Default Ticket View</label>
+                <select wire:model="defaultTicketView" class="bv-input">
+                    <option value="list">List View</option>
+                    <option value="kanban">Kanban Board</option>
+                </select>
+            </div>
+        </div>
+
+        <div>
+            <label class="bv-label">Pinned Sidebar Quick Links</label>
+            <div class="flex flex-wrap gap-3 text-xs">
+                @foreach([
+                    'overview' => 'Overview',
+                    'workspace' => 'My Workspace',
+                    'tickets.index' => 'All Tickets',
+                    'tickets.kanban' => 'Kanban Board',
+                    'approvals.index' => 'Approvals',
+                    'discussions.index' => 'Discussions',
+                    'releases.index' => 'Releases',
+                    'analytics.index' => 'Analytics',
+                ] as $rKey => $rLabel)
+                    <label class="flex items-center gap-1.5">
+                        <input type="checkbox" wire:model="pinnedNav" value="{{ $rKey }}" class="rounded border-bv-border text-bv-accent">
+                        <span>{{ $rLabel }}</span>
+                    </label>
+                @endforeach
+            </div>
+        </div>
+
+        <div class="pt-3 border-t border-bv-border text-[11px] text-bv-subtle flex flex-wrap gap-4">
+            <span><kbd class="px-1.5 py-0.5 font-mono bg-bv-elevated border border-bv-border rounded">Ctrl+K</kbd> Command Palette</span>
+            <span><kbd class="px-1.5 py-0.5 font-mono bg-bv-elevated border border-bv-border rounded">?</kbd> Keyboard Shortcuts</span>
+            <span><kbd class="px-1.5 py-0.5 font-mono bg-bv-elevated border border-bv-border rounded">Esc</kbd> Close Dialogs</span>
+        </div>
+    </form>
+
     {{-- Two-Factor Authentication --}}
     <div class="bv-card p-4 space-y-3">
         <div class="flex items-center justify-between">

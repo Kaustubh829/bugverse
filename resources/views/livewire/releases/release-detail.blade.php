@@ -76,6 +76,85 @@
                 @endif
             </div>
 
+            {{-- Interactive QA Test Cases Workspace --}}
+            <div class="bv-card p-5 space-y-4">
+                <div class="flex flex-wrap items-center justify-between gap-2">
+                    <div>
+                        <h2 class="text-xs font-semibold uppercase tracking-wider text-bv-text">QA Test Cases ({{ $readiness['total_cases'] }})</h2>
+                        <p class="text-[11px] text-bv-muted">Pass rate: <strong class="font-mono">{{ $readiness['pass_rate'] }}%</strong> &middot; Passed {{ $readiness['passed'] }} &middot; Failed {{ $readiness['failed'] }} &middot; Blocked {{ $readiness['blocked'] }}</p>
+                    </div>
+                    @scopedcan('release.edit', $release->project_id)
+                        <button wire:click="$toggle('showAddTestCase')" class="bv-btn-secondary py-1">+ Add Test Case</button>
+                    @endscopedcan
+                </div>
+
+                @if($showAddTestCase)
+                    <form wire:submit="addTestCase" class="p-3.5 rounded-md bg-bv-elevated border border-bv-border space-y-2.5 text-xs">
+                        <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+                            <input wire:model="tcTitle" type="text" placeholder="Test case title *" class="bv-input sm:col-span-2">
+                            <select wire:model="tcPriority" class="bv-input">
+                                <option value="p0">P0 - Blocker</option>
+                                <option value="p1">P1 - Urgent</option>
+                                <option value="p2">P2 - Normal</option>
+                            </select>
+                        </div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2">
+                            <textarea wire:model="tcSteps" rows="2" placeholder="Steps *" class="bv-input"></textarea>
+                            <textarea wire:model="tcExpected" rows="2" placeholder="Expected result *" class="bv-input"></textarea>
+                        </div>
+                        <div class="flex justify-between items-center gap-2">
+                            <select wire:model="tcTesterId" class="bv-input w-48">
+                                <option value="">Assign tester (optional)</option>
+                                @foreach($testers as $tst)
+                                    <option value="{{ $tst->id }}">{{ $tst->name }}</option>
+                                @endforeach
+                            </select>
+                            <button type="submit" class="bv-btn-primary">Save Test Case</button>
+                        </div>
+                    </form>
+                @endif
+
+                <div class="space-y-3">
+                    @forelse($release->testCases as $tc)
+                        <div class="p-3 rounded-md border border-bv-border bg-bv-elevated/40 space-y-2 text-xs">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <div class="flex items-center gap-2">
+                                    <span class="font-mono text-[11px] uppercase px-1.5 py-0.5 rounded bg-bv-surface border border-bv-border">{{ $tc->priority }}</span>
+                                    <span class="font-semibold text-bv-text">{{ $tc->title }}</span>
+                                </div>
+                                <span class="px-2 py-0.5 rounded text-[11px] font-medium capitalize {{ match($tc->status) {
+                                    'passed' => 'bg-emerald-50 text-emerald-700',
+                                    'failed' => 'bg-rose-50 text-rose-700',
+                                    'blocked' => 'bg-amber-50 text-amber-700',
+                                    default => 'bg-zinc-100 text-zinc-700 dark:bg-zinc-800 dark:text-zinc-300',
+                                } }}">{{ str_replace('_', ' ', $tc->status) }}</span>
+                            </div>
+                            <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px] text-bv-muted">
+                                <div><strong class="text-bv-text">Steps:</strong> {{ $tc->steps }}</div>
+                                <div><strong class="text-bv-text">Expected:</strong> {{ $tc->expected_result }}</div>
+                            </div>
+                            <div class="flex flex-wrap items-center gap-2 pt-2 border-t border-bv-border/60">
+                                <input wire:model="tcActuals.{{ $tc->id }}" type="text" placeholder="Actual result / notes..." class="bv-input py-1 text-[11px] flex-1 min-w-[180px]">
+                                <div class="flex flex-wrap items-center gap-1">
+                                    @foreach(['passed' => 'Pass', 'failed' => 'Fail', 'blocked' => 'Block', 'skipped' => 'Skip'] as $stKey => $stLbl)
+                                        <button wire:click="updateTestCaseStatus({{ $tc->id }}, '{{ $stKey }}')" class="bv-btn-secondary py-1 px-2 text-[11px]">{{ $stLbl }}</button>
+                                    @endforeach
+                                    @if($tc->status === 'failed' && !$tc->linked_ticket_id)
+                                        @scopedcan('ticket.create', $release->project_id)
+                                            <button wire:click="createBugFromTestCase({{ $tc->id }})" class="bv-btn-danger py-1 px-2 text-[11px]">Raise Bug</button>
+                                        @endscopedcan
+                                    @elseif($tc->linkedTicket)
+                                        <a href="{{ route('tickets.show', $tc->linkedTicket) }}" class="font-mono text-[11px] text-bv-accent hover:underline ml-1">{{ $tc->linkedTicket->ticket_no }}</a>
+                                    @endif
+                                </div>
+                            </div>
+                        </div>
+                    @empty
+                        <p class="text-xs text-bv-subtle">No structured test cases added to this release yet.</p>
+                    @endforelse
+                </div>
+            </div>
+
             {{-- Tickets Raised Against This Release --}}
             <div class="bv-card overflow-hidden">
                 <div class="px-4 py-3 border-b border-bv-border">
@@ -97,12 +176,47 @@
             </div>
         </div>
 
-        {{-- Revision History --}}
+        {{-- Readiness, Sign-off & Revision History --}}
         <div class="space-y-4">
+            <div class="bv-card p-4 space-y-2.5 text-xs">
+                <div class="flex items-center justify-between">
+                    <h2 class="text-xs font-semibold uppercase tracking-wider text-bv-subtle">Release Readiness</h2>
+                    <span class="px-2 py-0.5 rounded font-medium {{ $readiness['is_ready'] ? 'bg-emerald-50 text-emerald-700 border border-emerald-200' : 'bg-amber-50 text-amber-700 border border-amber-200' }}">
+                        {{ $readiness['is_ready'] ? 'Ready to Ship' : 'Not Ready' }}
+                    </span>
+                </div>
+                <dl class="space-y-1.5">
+                    <div class="flex justify-between"><dt class="text-bv-subtle">Test Pass Rate</dt><dd class="font-mono font-semibold">{{ $readiness['pass_rate'] }}%</dd></div>
+                    <div class="flex justify-between"><dt class="text-bv-subtle">Untested / Pending</dt><dd class="font-mono">{{ $readiness['untested'] }}</dd></div>
+                    <div class="flex justify-between"><dt class="text-bv-subtle">Open Critical/High Bugs</dt><dd class="font-mono {{ $readiness['open_critical_or_high_bugs'] > 0 ? 'text-rose-600 font-semibold' : '' }}">{{ $readiness['open_critical_or_high_bugs'] }}</dd></div>
+                </dl>
+
+                @if(auth()->user()->hasScopedPermission('approval.act', $release->project_id) || auth()->user()->hasScopedPermission('release.publish', $release->project_id))
+                    <div class="pt-3 border-t border-bv-border space-y-2">
+                        <input wire:model="signoffComment" type="text" placeholder="Sign-off note..." class="bv-input py-1 text-xs">
+                        <div class="grid grid-cols-2 gap-1.5">
+                            <button wire:click="signOff('approved')" class="bv-btn-primary bg-emerald-600 hover:bg-emerald-700 py-1">Sign Off</button>
+                            <button wire:click="signOff('rejected')" class="bv-btn-danger py-1">Hold Release</button>
+                        </div>
+                    </div>
+                @endif
+
+                @if($release->signoffs->isNotEmpty())
+                    <div class="pt-2 border-t border-bv-border space-y-1">
+                        @foreach($release->signoffs->take(3) as $so)
+                            <div class="text-[11px] flex justify-between">
+                                <span>{{ $so->signer?->name }}: <strong class="{{ $so->decision === 'approved' ? 'text-emerald-600' : 'text-rose-600' }}">{{ ucfirst($so->decision) }}</strong></span>
+                                <span class="text-bv-subtle">{{ $so->signed_at->diffForHumans() }}</span>
+                            </div>
+                        @endforeach
+                    </div>
+                @endif
+            </div>
+
             <div class="bv-card p-4 space-y-3">
                 <h2 class="text-xs font-semibold uppercase tracking-wider text-bv-subtle">Revision History</h2>
                 <div class="space-y-2.5 text-xs">
-                    @foreach($release->revisions as $rev)
+                    @forelse($release->revisions as $rev)
                         <div class="pb-2 border-b border-bv-border/60 last:border-0">
                             <div class="flex items-center justify-between">
                                 <span class="font-mono font-semibold text-bv-accent">Rev #{{ $rev->revision_number }}</span>
@@ -111,7 +225,9 @@
                             <p class="text-bv-text mt-0.5">{{ $rev->change_summary }}</p>
                             <p class="text-[10px] text-bv-subtle">by {{ $rev->editor?->name }}</p>
                         </div>
-                    @endforeach
+                    @empty
+                        <p class="text-bv-subtle">No revisions recorded yet.</p>
+                    @endforelse
                 </div>
             </div>
         </div>
