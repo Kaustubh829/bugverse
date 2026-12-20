@@ -1,0 +1,248 @@
+<div class="h-[calc(100vh-7.5rem)] flex bv-card overflow-hidden"
+     x-data="{
+         groupId: @entangle('activeGroupId'),
+         typingUser: null,
+         typingTimer: null,
+         init() {
+             this.subscribe(this.groupId);
+             this.$watch('groupId', (val) => this.subscribe(val));
+         },
+         subscribe(id) {
+             if (!id || !window.Echo) return;
+             window.Echo.private('chat.group.' + id)
+                 .listen('.message.sent', () => { $wire.$refresh(); })
+                 .listen('.user.typing', (e) => {
+                     if (e.userId !== {{ auth()->id() }}) {
+                         this.typingUser = e.userName;
+                         clearTimeout(this.typingTimer);
+                         this.typingTimer = setTimeout(() => this.typingUser = null, 2500);
+                     }
+                 });
+         }
+     }"
+     wire:poll.5s>
+
+    {{-- Left Sidebar: Groups --}}
+    <div class="w-64 sm:w-72 border-r border-bv-border flex flex-col bg-bv-surface shrink-0">
+        <div class="p-3 border-b border-bv-border flex items-center justify-between">
+            <h1 class="text-xs font-semibold uppercase tracking-wider text-bv-text">Discussion Groups</h1>
+            @scopedcan('group.create')
+                <button wire:click="$toggle('showCreateGroup')" class="bv-btn-primary py-1 px-2 text-[11px]">+ Group</button>
+            @endscopedcan
+        </div>
+
+        @if($showCreateGroup)
+            <form wire:submit="createGroup" class="p-3 border-b border-bv-border bg-bv-elevated/60 space-y-2 text-xs">
+                <select wire:model="newGroupProjectId" class="bv-input text-xs">
+                    <option value="">Select project...</option>
+                    @foreach($projects as $p)
+                        <option value="{{ $p->id }}">{{ $p->code }} — {{ $p->name }}</option>
+                    @endforeach
+                </select>
+                <input wire:model="newGroupName" type="text" placeholder="Group name..." class="bv-input text-xs">
+                <select wire:model="newGroupMemberIds" multiple class="bv-input text-xs h-20">
+                    @foreach($allUsers as $u)
+                        <option value="{{ $u->id }}">{{ $u->name }}</option>
+                    @endforeach
+                </select>
+                <label class="flex items-center gap-1.5 text-[11px] text-bv-muted">
+                    <input type="checkbox" wire:model="newGroupAllowRemovedHistory" class="rounded border-bv-border">
+                    <span>Allow removed members to read old history</span>
+                </label>
+                <div class="flex gap-1.5">
+                    <button type="submit" class="bv-btn-primary flex-1">Create</button>
+                    <button type="button" wire:click="$set('showCreateGroup', false)" class="bv-btn-secondary">Cancel</button>
+                </div>
+            </form>
+        @endif
+
+        <div class="flex-1 overflow-y-auto divide-y divide-bv-border/60">
+            @forelse($groups as $g)
+                <button wire:click="selectGroup({{ $g->id }})"
+                        class="w-full text-left px-3 py-2.5 flex items-center justify-between gap-2 hover:bg-bv-elevated/60 transition-colors {{ $activeGroupId === $g->id ? 'bg-bv-accent-soft/70' : '' }}">
+                    <div class="min-w-0">
+                        <div class="flex items-center gap-1.5">
+                            <span class="font-mono text-[10px] font-semibold text-bv-accent">{{ $g->project?->code }}</span>
+                            <span class="text-xs font-medium text-bv-text truncate">{{ $g->name }}</span>
+                        </div>
+                        <p class="text-[11px] text-bv-subtle truncate">{{ $g->description ?: 'Project bug discussion' }}</p>
+                    </div>
+                    @if($g->unread_count > 0)
+                        <span class="px-1.5 py-0.5 rounded-full bg-bv-accent text-white text-[10px] font-semibold shrink-0">{{ $g->unread_count }}</span>
+                    @endif
+                </button>
+            @empty
+                <div class="p-6 text-center text-xs text-bv-subtle">No discussion groups yet.</div>
+            @endforelse
+        </div>
+    </div>
+
+    {{-- Main Chat Area --}}
+    @if($activeGroup)
+        <div class="flex-1 flex flex-col min-w-0 bg-bv-bg/50">
+            {{-- Group Header --}}
+            <div class="px-4 py-2.5 bg-bv-surface border-b border-bv-border flex items-center justify-between gap-3 shrink-0">
+                <div class="min-w-0">
+                    <div class="flex items-center gap-2">
+                        <span class="font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded bg-bv-accent-soft text-bv-accent">{{ $activeGroup->project->code }}</span>
+                        <h2 class="text-sm font-semibold text-bv-text truncate">{{ $activeGroup->name }}</h2>
+                    </div>
+                    <p class="text-[11px] text-bv-subtle">{{ $activeGroup->activeMembers->count() }} members</p>
+                </div>
+
+                <div class="flex items-center gap-2">
+                    <input wire:model.live.debounce.250ms="messageSearch" type="text" placeholder="Search messages..." class="bv-input w-40 py-1 text-xs">
+                    <button wire:click="$toggle('showGroupInfo')" class="bv-btn-secondary py-1">
+                        <i data-lucide="users" class="w-3.5 h-3.5"></i> Members
+                    </button>
+                </div>
+            </div>
+
+            {{-- Messages Stream --}}
+            <div class="flex-1 overflow-y-auto p-4 space-y-3" id="chatScrollArea">
+                @foreach($messages as $msg)
+                    @php $isMine = $msg->sender_id === auth()->id(); @endphp
+                    <div class="flex {{ $isMine ? 'justify-end' : 'justify-start' }}">
+                        <div class="max-w-lg {{ $isMine ? 'bg-bv-accent text-white' : 'bg-bv-surface border border-bv-border text-bv-text' }} rounded-xl px-3.5 py-2.5 shadow-bv-sm space-y-1.5">
+                            <div class="flex items-center justify-between gap-3 text-[10px] {{ $isMine ? 'text-white/80' : 'text-bv-subtle' }}">
+                                <span class="font-semibold">{{ $msg->sender?->name }}</span>
+                                <span>{{ $msg->created_at->format('H:i') }}</span>
+                            </div>
+
+                            @if($msg->replyTo)
+                                <div class="text-[11px] px-2 py-1 rounded {{ $isMine ? 'bg-white/15 text-white/90' : 'bg-bv-elevated text-bv-muted' }} border-l-2 border-current">
+                                    <span class="font-semibold">{{ $msg->replyTo->sender?->name }}:</span>
+                                    {{ $msg->replyTo->trashed() ? 'Deleted message' : str()->limit($msg->replyTo->body, 70) }}
+                                </div>
+                            @endif
+
+                            @if($msg->trashed())
+                                <p class="text-xs italic opacity-75">This message was deleted by user.</p>
+                            @else
+                                @if($msg->body)
+                                    <p class="text-xs whitespace-pre-wrap leading-relaxed">{{ $msg->body }}</p>
+                                @endif
+
+                                @if($msg->ticket)
+                                    <a href="{{ route('tickets.show', $msg->ticket) }}"
+                                       class="block p-2 rounded-md {{ $isMine ? 'bg-white/15 hover:bg-white/20 text-white' : 'bg-bv-elevated hover:bg-bv-border/60 text-bv-text' }} border {{ $isMine ? 'border-white/20' : 'border-bv-border' }} transition-colors">
+                                        <div class="flex items-center justify-between gap-2 text-[10px]">
+                                            <span class="font-mono font-semibold">{{ $msg->ticket->ticket_no }}</span>
+                                            <span class="uppercase">{{ $msg->ticket->severity }}</span>
+                                        </div>
+                                        <p class="text-[11px] font-medium truncate mt-0.5">{{ $msg->ticket->title }}</p>
+                                    </a>
+                                @endif
+
+                                @foreach($msg->attachments as $att)
+                                    <a href="{{ route('attachments.chat.download', $att) }}"
+                                       class="flex items-center gap-2 px-2.5 py-1.5 rounded text-[11px] {{ $isMine ? 'bg-white/15 text-white' : 'bg-bv-elevated text-bv-text' }}">
+                                        <i data-lucide="paperclip" class="w-3.5 h-3.5"></i>
+                                        <span class="truncate">{{ $att->original_name }}</span>
+                                    </a>
+                                @endforeach
+
+                                {{-- Reactions + Actions --}}
+                                <div class="flex items-center justify-between gap-3 pt-1 text-[10px]">
+                                    <div class="flex flex-wrap items-center gap-1">
+                                        @foreach($msg->reactions->groupBy('emoji') as $emoji => $group)
+                                            <button wire:click="toggleReaction({{ $msg->id }}, '{{ $emoji }}')"
+                                                    class="px-1.5 py-0.5 rounded-full {{ $isMine ? 'bg-white/20' : 'bg-bv-elevated border border-bv-border' }}">
+                                                {{ $emoji }} {{ $group->count() }}
+                                            </button>
+                                        @endforeach
+                                        @foreach(['👍', '❤️', '👀'] as $quickEmoji)
+                                            <button wire:click="toggleReaction({{ $msg->id }}, '{{ $quickEmoji }}')" class="opacity-60 hover:opacity-100">{{ $quickEmoji }}</button>
+                                        @endforeach
+                                    </div>
+                                    <div class="flex items-center gap-2 {{ $isMine ? 'text-white/80' : 'text-bv-subtle' }}">
+                                        <button wire:click="$set('replyToId', {{ $msg->id }})" class="hover:underline">Reply</button>
+                                        @if($isMine || auth()->user()->hasScopedPermission('group.moderate', $activeGroup->project_id))
+                                            <button wire:click="deleteMessage({{ $msg->id }})" class="hover:underline">Delete</button>
+                                        @endif
+                                        @if($isMine && $msg->reads->count() > 0)
+                                            <span title="Seen by {{ $msg->reads->count() }}">&#10003;&#10003; {{ $msg->reads->count() }}</span>
+                                        @endif
+                                    </div>
+                                </div>
+                            @endif
+                        </div>
+                    </div>
+                @endforeach
+            </div>
+
+            {{-- Typing Indicator --}}
+            <div x-show="typingUser" x-cloak class="px-4 py-1 text-[11px] text-bv-subtle italic">
+                <span x-text="typingUser"></span> is typing...
+            </div>
+
+            {{-- Composer --}}
+            <form wire:submit="sendMessage" class="p-3 bg-bv-surface border-t border-bv-border space-y-2 shrink-0">
+                @if($replyToId)
+                    <div class="flex items-center justify-between px-2.5 py-1 rounded bg-bv-elevated text-[11px] text-bv-muted">
+                        <span>Replying to message #{{ $replyToId }}</span>
+                        <button type="button" wire:click="$set('replyToId', null)" class="text-rose-600">&times;</button>
+                    </div>
+                @endif
+                <div class="flex items-center gap-2">
+                    <label class="p-2 rounded-md border border-bv-border hover:bg-bv-elevated cursor-pointer text-bv-muted" title="Attach image, video or document">
+                        <i data-lucide="paperclip" class="w-4 h-4"></i>
+                        <input wire:model="attachments" type="file" multiple class="hidden">
+                    </label>
+                    <input wire:model="messageBody"
+                           @input.debounce.600ms="$wire.notifyTyping()"
+                           type="text"
+                           placeholder="Message {{ $activeGroup->name }}... (use #BVX-101 to tag a ticket, @Name to mention)"
+                           class="bv-input flex-1">
+                    <button type="submit" class="bv-btn-primary px-4 py-2">Send</button>
+                </div>
+                @if(!empty($attachments))
+                    <div class="text-[11px] text-bv-accent">{{ count($attachments) }} file(s) staged</div>
+                @endif
+                @error('attachments.*') <p class="text-[11px] text-rose-600">{{ $message }}</p> @enderror
+            </form>
+        </div>
+
+        {{-- Group Members Drawer --}}
+        @if($showGroupInfo)
+            <div class="w-64 border-l border-bv-border bg-bv-surface p-3 flex flex-col gap-3 overflow-y-auto shrink-0">
+                <div class="flex items-center justify-between">
+                    <h3 class="text-xs font-semibold uppercase tracking-wider text-bv-text">Members</h3>
+                    <button wire:click="$set('showGroupInfo', false)" class="text-xs text-bv-subtle">&times;</button>
+                </div>
+
+                @can('manageMembers', $activeGroup)
+                    <form wire:submit="addMember" class="space-y-1.5 pb-3 border-b border-bv-border">
+                        <select wire:model="addMemberUserId" class="bv-input text-xs">
+                            <option value="">Add member...</option>
+                            @foreach($allUsers as $u)
+                                <option value="{{ $u->id }}">{{ $u->name }}</option>
+                            @endforeach
+                        </select>
+                        <button type="submit" class="bv-btn-primary w-full py-1">Add to Group</button>
+                    </form>
+                @endcan
+
+                <div class="space-y-2 text-xs">
+                    @foreach($activeGroup->activeMembers as $m)
+                        <div class="flex items-center justify-between gap-2">
+                            <div class="flex items-center gap-2 min-w-0">
+                                <x-avatar :user="$m->user" size="xs" />
+                                <span class="truncate text-bv-text">{{ $m->user?->name }}</span>
+                            </div>
+                            @can('manageMembers', $activeGroup)
+                                @if($m->user_id !== auth()->id())
+                                    <button wire:click="removeMember({{ $m->id }})" class="text-[10px] text-rose-600 hover:underline">Remove</button>
+                                @endif
+                            @endcan
+                        </div>
+                    @endforeach
+                </div>
+            </div>
+        @endif
+    @else
+        <div class="flex-1 flex items-center justify-center">
+            <x-empty-state icon="message-square" title="Select a discussion group" description="Choose a project group from the left or create a new one." />
+        </div>
+    @endif
+</div>

@@ -1,0 +1,23 @@
+services:
+  mysql:
+    image: mysql:8.4
+    container_name: bugverse-mysql
+    restart: unless-stopped
+    environment:
+      MYSQL_DATABASE: bugverse
+      MYSQL_ALLOW_EMPTY_PASSWORD: "yes"
+    ports:
+      - "3306:3306"
+    volumes:
+      - bugverse_mysql_data:/var/lib/mysql
+    command: --character-set-server=utf8mb4 --collation-server=utf8mb4_unicode_ci
+
+  redis:
+    image: redis:7-alpine
+    container_name: bugverse-redis
+    restart: unless-stopped
+    ports:
+      - "6379:6379"
+
+volumes:
+  bugverse_mysql_data:
