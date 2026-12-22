@@ -38,6 +38,7 @@ class TicketCreate extends Component
     public array $attachments = [];
 
     // v2: Templates, Parent, Custom Fields, Draft Autosave
+    public string $createMode = 'detailed'; // quick | detailed
     public string $template_id = '';
     public string $parent_id = '';
     public array $customFieldValues = [];

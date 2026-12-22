@@ -17,6 +17,11 @@ class User extends Authenticatable
 {
     use HasApiTokens, HasFactory, HasRoles, Notifiable;
 
+    /** @var array<string, bool> */
+    protected array $scopedPermissionCache = [];
+
+    protected ?\Illuminate\Support\Collection $cachedMemberships = null;
+
     protected $fillable = [
         'name',
         'email',
@@ -114,44 +119,47 @@ class User extends Authenticatable
             return false;
         }
 
+        $cacheKey = $permission.':'.($projectId ?? 'global');
+        if (array_key_exists($cacheKey, $this->scopedPermissionCache)) {
+            return $this->scopedPermissionCache[$cacheKey];
+        }
+
         $registrar = app(PermissionRegistrar::class);
         $previousTeamId = $registrar->getPermissionsTeamId();
 
         try {
-            // Check global system-wide override (e.g. Super Admin / admin.access)
             $registrar->setPermissionsTeamId(0);
             $this->unsetRelation('roles')->unsetRelation('permissions');
 
             if ($projectId !== null) {
-                $membership = $this->projectMemberships()->where('project_id', $projectId)->first();
+                $this->cachedMemberships ??= $this->projectMemberships()->with('role.permissions')->get()->keyBy('project_id');
+                $membership = $this->cachedMemberships->get($projectId);
 
                 if ($membership && $membership->role_id) {
-                    $role = Role::find($membership->role_id);
+                    $role = $membership->role;
                     if ($role && $role->hasPermissionTo($permission)) {
-                        return true;
+                        return $this->scopedPermissionCache[$cacheKey] = true;
                     }
-                    // If user has explicit project role without this permission, deny unless they have project.view_all globally
-                    return $this->hasPermissionTo('project.manage_all') && $this->hasPermissionTo($permission);
+
+                    return $this->scopedPermissionCache[$cacheKey] = ($this->hasPermissionTo('project.manage_all') && $this->hasPermissionTo($permission));
                 }
 
-                // Check Spatie team-scoped role if assigned directly
                 $registrar->setPermissionsTeamId($projectId);
                 $this->unsetRelation('roles')->unsetRelation('permissions');
                 if ($this->hasPermissionTo($permission)) {
-                    return true;
+                    return $this->scopedPermissionCache[$cacheKey] = true;
                 }
 
-                // If not a member of the project, only allow if user has global project.manage_all
                 $registrar->setPermissionsTeamId(0);
                 $this->unsetRelation('roles')->unsetRelation('permissions');
                 if (! $membership && ! $this->hasPermissionTo('project.manage_all')) {
-                    return false;
+                    return $this->scopedPermissionCache[$cacheKey] = false;
                 }
             }
 
-            return $this->hasPermissionTo($permission);
+            return $this->scopedPermissionCache[$cacheKey] = $this->hasPermissionTo($permission);
         } catch (\Throwable) {
-            return false;
+            return $this->scopedPermissionCache[$cacheKey] = false;
         } finally {
             $registrar->setPermissionsTeamId($previousTeamId);
             $this->unsetRelation('roles')->unsetRelation('permissions');

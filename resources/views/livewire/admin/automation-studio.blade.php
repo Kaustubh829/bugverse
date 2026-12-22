@@ -77,24 +77,46 @@
                 </div>
                 <div class="divide-y divide-bv-border/60">
                     @forelse($rules as $r)
-                        <div class="px-4 py-3 flex items-center justify-between gap-3 text-xs">
-                            <div>
+                        <div class="px-4 py-3 space-y-2 text-xs">
+                            <div class="flex items-center justify-between gap-3">
                                 <p class="font-semibold text-bv-text">{{ $r->name }}</p>
-                                <p class="text-[11px] text-bv-subtle">
-                                    {{ $r->project?->code ?? 'Global' }} &middot;
-                                    WHEN <span class="font-mono">{{ $r->trigger_event }}</span> &middot;
-                                    Executed {{ $r->execution_count }}&times;
-                                </p>
+                                <div class="flex items-center gap-2 shrink-0">
+                                    <button wire:click="dryRun({{ $r->id }})" class="bv-btn-secondary py-0.5 px-2 text-[11px]">Dry Run</button>
+                                    <button wire:click="duplicateRule({{ $r->id }})" class="bv-btn-secondary py-0.5 px-2 text-[11px]">Duplicate</button>
+                                    <button wire:click="toggleRule({{ $r->id }})" class="px-2 py-0.5 rounded text-[11px] {{ $r->is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-zinc-100 text-zinc-600' }}">
+                                        {{ $r->is_active ? 'Active' : 'Paused' }}
+                                    </button>
+                                </div>
                             </div>
-                            <button wire:click="toggleRule({{ $r->id }})" class="px-2 py-0.5 rounded text-[11px] {{ $r->is_active ? 'bg-emerald-50 text-emerald-700' : 'bg-zinc-100 text-zinc-600' }}">
-                                {{ $r->is_active ? 'Active' : 'Paused' }}
-                            </button>
+                            <div class="flex flex-wrap items-center gap-1.5 text-[11px]">
+                                <span class="px-2 py-0.5 rounded bg-bv-elevated border border-bv-border font-mono">WHEN: {{ $r->trigger_event }}</span>
+                                <span class="text-bv-subtle">&rarr;</span>
+                                <span class="px-2 py-0.5 rounded bg-bv-elevated border border-bv-border">IF: {{ !empty($r->conditions['severities']) ? implode(',', $r->conditions['severities']) : 'All severities' }} ({{ $r->project?->code ?? 'Global' }})</span>
+                                <span class="text-bv-subtle">&rarr;</span>
+                                <span class="px-2 py-0.5 rounded bg-bv-accent-soft text-bv-accent font-medium">THEN: {{ collect($r->actions)->pluck('type')->join(', ') }}</span>
+                                <span class="text-bv-subtle">&rarr;</span>
+                                <span class="text-bv-muted font-mono">Ran {{ $r->execution_count }}&times;</span>
+                            </div>
                         </div>
                     @empty
                         <p class="px-4 py-6 text-center text-xs text-bv-subtle">No automation rules configured yet.</p>
                     @endforelse
                 </div>
             </div>
+
+            @if($dryRunResult)
+                <div class="bv-card p-4 border-bv-accent/60 space-y-2 text-xs">
+                    <div class="flex items-center justify-between">
+                        <h3 class="font-semibold text-bv-text">Dry-Run Preview: {{ $dryRunResult['rule_name'] }} ({{ $dryRunResult['count'] }} matching active ticket(s), 0 modified)</h3>
+                        <button wire:click="$set('dryRunResult', null)" class="text-bv-subtle hover:text-bv-text">&times;</button>
+                    </div>
+                    @forelse($dryRunResult['tickets'] as $line)
+                        <p class="font-mono text-[11px] text-bv-muted">{{ $line }}</p>
+                    @empty
+                        <p class="text-bv-subtle">No active tickets currently match this rule's conditions.</p>
+                    @endforelse
+                </div>
+            @endif
 
             <div class="bv-card overflow-hidden">
                 <div class="px-4 py-3 border-b border-bv-border">

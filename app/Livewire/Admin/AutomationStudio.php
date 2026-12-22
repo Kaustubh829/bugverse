@@ -5,6 +5,7 @@ namespace App\Livewire\Admin;
 use App\Models\AutomationLog;
 use App\Models\AutomationRule;
 use App\Models\Project;
+use App\Models\Ticket;
 use App\Models\User;
 use App\Services\AuditLogger;
 use Livewire\Attributes\Layout;
@@ -19,6 +20,45 @@ class AutomationStudio extends Component
     public array $condition_severities = [];
     public string $action_type = 'change_priority';
     public string $action_target = '';
+    public ?array $dryRunResult = null;
+
+    public function duplicateRule(int $id): void
+    {
+        if (! auth()->user()->hasScopedPermission('workflow.manage')) {
+            abort(403);
+        }
+        $src = AutomationRule::findOrFail($id);
+        $copy = $src->replicate(['execution_count', 'last_executed_at']);
+        $copy->name = $src->name.' (Copy)';
+        $copy->is_active = false;
+        $copy->execution_count = 0;
+        $copy->created_by = auth()->id();
+        $copy->save();
+        $this->dispatch('toast', message: "Duplicated rule \"{$copy->name}\".");
+    }
+
+    public function dryRun(int $id): void
+    {
+        if (! auth()->user()->hasScopedPermission('workflow.manage')) {
+            abort(403);
+        }
+        $rule = AutomationRule::findOrFail($id);
+        $query = Ticket::query()->where('status', '!=', Ticket::STATUS_CLOSED);
+        if ($rule->project_id) {
+            $query->where('project_id', $rule->project_id);
+        }
+        $severities = $rule->conditions['severities'] ?? [];
+        if (! empty($severities)) {
+            $query->whereIn('severity', $severities);
+        }
+        $matches = $query->limit(15)->get(['id', 'ticket_no', 'title', 'severity', 'status']);
+
+        $this->dryRunResult = [
+            'rule_name' => $rule->name,
+            'count' => $matches->count(),
+            'tickets' => $matches->map(fn ($t) => "{$t->ticket_no} ({$t->severity}) — {$t->title}")->toArray(),
+        ];
+    }
 
     public function mount(): void
     {

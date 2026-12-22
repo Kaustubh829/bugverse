@@ -82,6 +82,13 @@
                     <div>
                         <h2 class="text-xs font-semibold uppercase tracking-wider text-bv-text">QA Test Cases ({{ $readiness['total_cases'] }})</h2>
                         <p class="text-[11px] text-bv-muted">Pass rate: <strong class="font-mono">{{ $readiness['pass_rate'] }}%</strong> &middot; Passed {{ $readiness['passed'] }} &middot; Failed {{ $readiness['failed'] }} &middot; Blocked {{ $readiness['blocked'] }}</p>
+                        @if($readiness['total_cases'] > 0)
+                            <div class="mt-1.5 w-64 h-1.5 rounded-full bg-bv-elevated overflow-hidden flex">
+                                <div style="width: {{ ($readiness['passed'] / $readiness['total_cases']) * 100 }}%" class="bg-emerald-500"></div>
+                                <div style="width: {{ ($readiness['failed'] / $readiness['total_cases']) * 100 }}%" class="bg-rose-500"></div>
+                                <div style="width: {{ ($readiness['blocked'] / $readiness['total_cases']) * 100 }}%" class="bg-amber-500"></div>
+                            </div>
+                        @endif
                     </div>
                     @scopedcan('release.edit', $release->project_id)
                         <button wire:click="$toggle('showAddTestCase')" class="bv-btn-secondary py-1">+ Add Test Case</button>

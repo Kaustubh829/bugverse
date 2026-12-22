@@ -49,6 +49,12 @@ class TicketDetail extends Component
     public array $extraAttachments = [];
     public ?int $previewAttachmentId = null;
 
+    // v3: Inline Editing
+    public bool $editingInline = false;
+    public string $inlineTitle = '';
+    public string $inlineSeverity = '';
+    public string $inlinePriority = '';
+
     public function mount(Ticket $ticket): void
     {
         $user = auth()->user();
@@ -57,11 +63,38 @@ class TicketDetail extends Component
         }
 
         $this->ticket = $ticket;
+        $this->inlineTitle = $ticket->title;
+        $this->inlineSeverity = $ticket->severity;
+        $this->inlinePriority = $ticket->priority;
 
         RecentlyViewedTicket::updateOrCreate(
             ['user_id' => $user->id, 'ticket_id' => $ticket->id],
             ['viewed_at' => now()]
         );
+    }
+
+    public function saveInlineEdit(): void
+    {
+        $user = auth()->user();
+        if ($this->ticket->isClosed() || ! $user->hasScopedPermission('ticket.edit', $this->ticket->project_id)) {
+            abort(403);
+        }
+        $this->validate([
+            'inlineTitle' => ['required', 'string', 'max:200'],
+            'inlineSeverity' => ['required', 'string', 'max:40'],
+            'inlinePriority' => ['required', 'string', 'max:40'],
+        ]);
+
+        $old = $this->ticket->only(['title', 'severity', 'priority']);
+        $this->ticket->update([
+            'title' => trim($this->inlineTitle),
+            'severity' => $this->inlineSeverity,
+            'priority' => $this->inlinePriority,
+        ]);
+
+        \App\Services\AuditLogger::log('ticket.inline_edited', Ticket::class, $this->ticket->id, $old, $this->ticket->only(['title', 'severity', 'priority']));
+        $this->editingInline = false;
+        $this->dispatch('toast', message: 'Ticket updated inline.');
     }
 
     public function submitDraft(TicketLifecycleService $lifecycle): void
@@ -392,6 +425,8 @@ class TicketDetail extends Component
             'isWatching' => $this->ticket->watchers->contains('id', auth()->id()),
             'isBookmarked' => $this->ticket->bookmarkers->contains('id', auth()->id()),
             'previewAttachment' => $this->previewAttachmentId ? $this->ticket->attachments->firstWhere('id', $this->previewAttachmentId) : null,
+            'automationLogs' => \App\Models\AutomationLog::where('ticket_id', $this->ticket->id)->with('rule:id,name')->latest('executed_at')->get(),
+            'approvalActions' => \App\Models\ApprovalAction::whereHas('approvalRequest', fn ($q) => $q->where('ticket_id', $this->ticket->id))->with(['approver:id,name', 'step:id,step_name'])->latest('acted_at')->get(),
         ]);
     }
 }

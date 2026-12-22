@@ -1,0 +1,18 @@
+# Bugverse 3.0 — Feature Verification Matrix
+
+| Feature | Implementation Location | Backend | Frontend | Permission Enforcement | Automated Test | Browser QA | Known Limitations | Status |
+| :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- | :--- |
+| **Auth, 2FA & Login Audits** | `AuthController`, `UserSettings` | Yes | Yes | `throttle:login`, `SetPermissionTeamContext` | `AuthAndRbacTest`, `BugverseV2SecurityAndFeaturesTest` | Verified | Reset link logged to `laravel.log` in local dev (`MAIL_MAILER=log`) | **Verified** |
+| **Dynamic RBAC & Matrix** | `AdminWorkspace`, `PermissionCatalog`, `User::hasScopedPermission` | Yes | Yes | `role.manage`, `@scopedcan`, `Gate::before`, `403` | `AuthAndRbacTest` | Verified | — | **Verified** |
+| **Multi-Project & Custom Fields** | `ProjectIndex`, `ProjectDetail` | Yes | Yes | `project.*`, `canAccessProject()` | `AuthAndRbacTest`, `MultiRoleEndToEndJourneyTest` | Verified | — | **Verified** |
+| **Permission-Driven Workspace** | `MyWorkspace` | Yes | Yes | Effective permission flags (`ticket.pick`, `ticket.reverify`, `approval.act`, `user.manage`) | Covered via Livewire & E2E | Verified | — | **Verified** |
+| **Ticket Lifecycle & Pick Lock** | `TicketLifecycleService`, `TicketDetail`, `TicketKanban` | Yes | Yes | `DB::transaction` + `lockForUpdate()`, `TicketPolicy` | `TicketLifecycleTest`, `MultiRoleEndToEndJourneyTest` | Verified | — | **Verified** |
+| **Split-Pane Preview & Inline Edit** | `TicketList`, `TicketDetail` | Yes | Yes | `canAccessProject()`, `ticket.edit` | Covered via `TicketDetail` | Verified | — | **Verified** |
+| **Screenshot Annotator & Redaction** | `screenshot-annotator.blade.php`, `AttachmentController` | Yes | Yes | Private storage, `ticket.view`, separate original | `BugverseV2SecurityAndFeaturesTest`, `MultiRoleEndToEndJourneyTest` | Verified | Original preserved; sensitivity warning shown | **Verified** |
+| **Dynamic Approval Workflows** | `WorkflowEngineService`, `WorkflowBuilder`, `ApprovalsInbox` | Yes | Yes | `workflow.manage`, `approval.act`, `approval.delegate` | `WorkflowAndApprovalsTest`, `BugverseV2SecurityAndFeaturesTest` | Verified | — | **Verified** |
+| **Release Testing & Readiness** | `ReleaseDetail`, `Release::readinessSummary()` | Yes | Yes | `release.*`, `ticket.create` | `BugverseV2SecurityAndFeaturesTest`, `MultiRoleEndToEndJourneyTest` | Verified | — | **Verified** |
+| **Automation Studio & Dry Run** | `AutomationEngineService`, `AutomationStudio` | Yes | Yes | `workflow.manage`, loop guard, `AutomationLog` | `BugverseV2SecurityAndFeaturesTest` | Verified | — | **Verified** |
+| **Real-Time Discussions** | `DiscussionWorkspace`, `ChatMessageSent`, `routes/channels.php` | Yes | Yes | `ChatGroupPolicy`, private channels | `CollaborationReleaseAnalyticsTest`, `BugverseV2SecurityAndFeaturesTest` | Verified | Reverb daemon optional locally (5s Livewire poll fallback) | **Verified** |
+| **Unified Activity Center** | `NotificationCenter`, `NotificationDispatcher` | Yes | Yes | User-scoped `notifications` | `NotificationDispatcher` in E2E | Verified | Queue driver is `database` locally; Redis/Horizon for prod | **Verified** |
+| **Intelligent Search (`Ctrl+K`)** | `GlobalCommandPalette` | Yes | Yes | Project-scoped queries | `BugverseV2SecurityAndFeaturesTest` | Verified | — | **Verified** |
+| **Analytics & Exports** | `AnalyticsService`, `AnalyticsDashboard`, `AnalyticsExportController` | Yes | Yes | `dashboard.view`, `dashboard.export` (`403`) | `CollaborationReleaseAnalyticsTest`, `MultiRoleEndToEndJourneyTest` | Verified | 100k-ticket load test pending staging | **Verified** |

@@ -12,7 +12,38 @@
                     </span>
                 @endif
             </div>
-            <h1 class="text-lg font-semibold text-bv-text leading-snug">{{ $ticket->title }}</h1>
+            @if($editingInline)
+                <form wire:submit="saveInlineEdit" class="mt-2 p-3 rounded-md bv-card space-y-2 text-xs">
+                    <input wire:model="inlineTitle" type="text" maxlength="200" class="bv-input font-medium">
+                    <div class="flex flex-wrap gap-2 items-center">
+                        <select wire:model="inlineSeverity" class="bv-input w-32 py-1 text-xs">
+                            <option value="critical">Critical</option>
+                            <option value="high">High</option>
+                            <option value="medium">Medium</option>
+                            <option value="low">Low</option>
+                        </select>
+                        <select wire:model="inlinePriority" class="bv-input w-32 py-1 text-xs">
+                            <option value="p0">P0</option>
+                            <option value="p1">P1</option>
+                            <option value="p2">P2</option>
+                            <option value="p3">P3</option>
+                        </select>
+                        <button type="submit" class="bv-btn-primary py-1">Save</button>
+                        <button type="button" wire:click="$set('editingInline', false)" class="bv-btn-secondary py-1">Cancel</button>
+                    </div>
+                </form>
+            @else
+                <div class="flex items-center gap-2">
+                    <h1 class="text-lg font-semibold text-bv-text leading-snug">{{ $ticket->title }}</h1>
+                    @if(!$ticket->isClosed())
+                        @scopedcan('ticket.edit', $ticket->project_id)
+                            <button wire:click="$set('editingInline', true)" class="p-1 rounded text-bv-subtle hover:text-bv-accent" title="Inline edit">
+                                <i data-lucide="pencil" class="w-3.5 h-3.5"></i>
+                            </button>
+                        @endscopedcan
+                    @endif
+                </div>
+            @endif
         </div>
         <div class="flex flex-wrap items-center gap-2 shrink-0">
             <button wire:click="toggleWatch" class="bv-btn-secondary" title="Watch ticket">
@@ -157,7 +188,7 @@
                 <div class="flex flex-wrap items-center justify-between gap-2 mb-3">
                     <h2 class="text-xs font-semibold uppercase tracking-wider text-bv-text">Activity &amp; Status Timeline</h2>
                     <div class="flex items-center gap-1 text-[11px]">
-                        @foreach(['all' => 'All', 'status' => 'Status', 'assignments' => 'Assignments'] as $afKey => $afLabel)
+                        @foreach(['all' => 'Human', 'assignments' => 'Assignments', 'approvals' => 'Approvals', 'automated' => 'Automated'] as $afKey => $afLabel)
                             <button wire:click="$set('activityFilter', '{{ $afKey }}')"
                                     class="px-2 py-0.5 rounded {{ $activityFilter === $afKey ? 'bg-bv-accent text-white' : 'bg-bv-elevated text-bv-muted' }}">
                                 {{ $afLabel }}
@@ -169,11 +200,33 @@
                     <div class="space-y-2 text-xs">
                         @forelse($ticket->assignments as $a)
                             <div class="flex justify-between py-1.5 border-b border-bv-border/60">
-                                <span>{{ $a->fromUser?->name ?? 'Unassigned' }} &rarr; <strong>{{ $a->toUser?->name }}</strong> ({{ $a->reason ?: 'No reason' }})</span>
+                                <span><span class="px-1.5 py-0.5 rounded bg-indigo-50 text-indigo-700 text-[10px] mr-1">Assign</span> {{ $a->fromUser?->name ?? 'Unassigned' }} &rarr; <strong>{{ $a->toUser?->name }}</strong> ({{ $a->reason ?: 'No reason' }})</span>
                                 <span class="font-mono text-[10px] text-bv-subtle">{{ $a->assigned_at->format('Y-m-d H:i') }}</span>
                             </div>
                         @empty
                             <p class="text-xs text-bv-subtle">No assignment changes yet.</p>
+                        @endforelse
+                    </div>
+                @elseif($activityFilter === 'approvals')
+                    <div class="space-y-2 text-xs">
+                        @forelse($approvalActions as $aa)
+                            <div class="flex justify-between py-1.5 border-b border-bv-border/60">
+                                <span><span class="px-1.5 py-0.5 rounded bg-amber-50 text-amber-700 text-[10px] mr-1">Approval</span> <strong>{{ $aa->approver?->name }}</strong> {{ $aa->action }} ({{ $aa->step?->step_name }}) @if($aa->comment)— {{ $aa->comment }}@endif</span>
+                                <span class="font-mono text-[10px] text-bv-subtle">{{ $aa->acted_at->format('Y-m-d H:i') }}</span>
+                            </div>
+                        @empty
+                            <p class="text-xs text-bv-subtle">No approval decisions recorded.</p>
+                        @endforelse
+                    </div>
+                @elseif($activityFilter === 'automated')
+                    <div class="space-y-2 text-xs">
+                        @forelse($automationLogs as $al)
+                            <div class="flex justify-between py-1.5 border-b border-bv-border/60">
+                                <span><span class="px-1.5 py-0.5 rounded bg-violet-50 text-violet-700 text-[10px] mr-1">Bot</span> <strong>{{ $al->rule?->name }}</strong> ({{ $al->status }})</span>
+                                <span class="font-mono text-[10px] text-bv-subtle">{{ $al->executed_at->format('Y-m-d H:i') }}</span>
+                            </div>
+                        @empty
+                            <p class="text-xs text-bv-subtle">No automated rule executions on this ticket.</p>
                         @endforelse
                     </div>
                 @else

@@ -25,7 +25,13 @@
                 @endif
             </p>
         </div>
-        <a href="{{ route('tickets.index') }}" class="bv-btn-secondary">Cancel</a>
+        <div class="flex items-center gap-2">
+            <div class="inline-flex rounded-md border border-bv-border bg-bv-elevated p-0.5 text-xs">
+                <button type="button" wire:click="$set('createMode', 'quick')" class="px-2.5 py-1 rounded {{ $createMode === 'quick' ? 'bg-bv-surface text-bv-text font-medium shadow-bv-sm' : 'text-bv-muted' }}">Quick</button>
+                <button type="button" wire:click="$set('createMode', 'detailed')" class="px-2.5 py-1 rounded {{ $createMode === 'detailed' ? 'bg-bv-surface text-bv-text font-medium shadow-bv-sm' : 'text-bv-muted' }}">Detailed</button>
+            </div>
+            <a href="{{ route('tickets.index') }}" class="bv-btn-secondary">Cancel</a>
+        </div>
     </div>
 
     <div class="bv-card p-5 space-y-4">
@@ -145,6 +151,7 @@
             @error('description') <p class="text-[11px] text-rose-600 mt-1">{{ $message }}</p> @enderror
         </div>
 
+        @if($createMode === 'detailed')
         <div class="grid grid-cols-1 md:grid-cols-3 gap-3">
             <div>
                 <label class="bv-label">Steps to Reproduce</label>
@@ -159,6 +166,7 @@
                 <textarea wire:model="actual_result" rows="4" placeholder="What actually happened..." class="bv-input"></textarea>
             </div>
         </div>
+        @endif
 
         @if($customFields->isNotEmpty())
             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 pt-2 border-t border-bv-border">

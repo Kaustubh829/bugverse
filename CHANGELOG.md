@@ -1,5 +1,13 @@
 # Changelog
 
+## v3.0.0 — 2026-12-20 (Bugverse 3.0 — The Experience Update)
+- **Visual Identity & Dark Mode**: Fixed dark-mode `<select>` chevrons and checkboxes (`color-scheme: dark`), unified surface contrast.
+- **Permission-Driven Daily Workspaces**: Dynamically adapted `MyWorkspace` by effective permissions (QA reverification, Developer unpicked/assigned, QA Head approvals/invalid decisions, Admin system health/failed jobs/security alerts).
+- **Ticket Management & Reporting**: Added Split-Pane Preview Side Panel, configurable table columns, bulk operation eligibility previews, inline ticket editing, categorized Activity Timeline (`Human`, `Assignments`, `Approvals`, `Automated`), Quick/Detailed creation modes, and upgraded Screenshot Annotator (Redo, Zoom, Crop, Irreversible Solid Redaction & Pixelation + original-attachment sensitivity warning).
+- **Automation Studio & Release Testing**: Added `WHEN -> IF -> THEN -> Result` pipeline cards, Rule Duplication, non-mutating Dry-Run Preview, and release test progress bar.
+- **Real-Time Chat & Unified Activity Center**: Added `@` mention autocomplete, connection status pill, localStorage draft persistence, failed-message retry, and categorized Activity & Notification Center.
+- **Performance & E2E Verification**: Memoized `User::hasScopedPermission()` (151 -> 4 SQL queries, 648.58ms -> 76.50ms), added 19-step `MultiRoleEndToEndJourneyTest` (22 tests / 90 assertions passing on MySQL 8), and published `FEATURE_VERIFICATION_MATRIX.md`, `UX_AUDIT.md`, and `E2E_TEST_REPORT.md`.
+
 ## v2.0.0 — 2026-12-20 (Bugverse 2.0)
 - **Phase 1 (Product Audit & Fixes)**: Audited running application (`PRODUCT_AUDIT.md`), fixed mobile `/discussions` pane layout, `#` prefix search in `Ctrl+K`, mobile drawer close button, double `<select>` chevrons, analytics filter bar alignment, and status label formatting.
 - **Phase 2 & 10 (Visual Polish & Personalization)**: Added `light`/`dark`/`system` theme support, `compact`/`comfortable` display density, pinned navigation links, default project/view preferences, and `?` keyboard shortcuts modal.

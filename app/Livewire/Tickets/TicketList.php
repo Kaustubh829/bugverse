@@ -30,8 +30,33 @@ class TicketList extends Component
     public bool $onlyWatched = false;
 
     public array $selectedIds = [];
+    public ?int $previewTicketId = null;
+    public array $visibleColumns = ['status', 'severity', 'assignee', 'reporter', 'raised'];
     public string $newFilterName = '';
     public bool $showSaveFilter = false;
+
+    public function openPreview(int $ticketId): void
+    {
+        $ticket = Ticket::findOrFail($ticketId);
+        if (! auth()->user()->canAccessProject($ticket->project_id)) {
+            abort(403);
+        }
+        $this->previewTicketId = $ticketId;
+    }
+
+    public function closePreview(): void
+    {
+        $this->previewTicketId = null;
+    }
+
+    public function toggleColumn(string $col): void
+    {
+        if (in_array($col, $this->visibleColumns, true)) {
+            $this->visibleColumns = array_values(array_diff($this->visibleColumns, [$col]));
+        } else {
+            $this->visibleColumns[] = $col;
+        }
+    }
 
     public function mount(): void
     {
@@ -188,11 +213,25 @@ class TicketList extends Component
             ? Project::orderBy('name')->get(['id', 'code', 'name'])
             : $user->projects()->orderBy('name')->get(['projects.id', 'projects.code', 'projects.name']);
 
+        $previewTicket = $this->previewTicketId
+            ? Ticket::with(['project', 'module', 'assignee', 'raiser', 'comments.user'])->find($this->previewTicketId)
+            : null;
+
+        $selectedTickets = ! empty($this->selectedIds)
+            ? Ticket::whereIn('id', array_map('intval', $this->selectedIds))->get(['id', 'project_id', 'status', 'current_assignee_id'])
+            : collect();
+
+        $eligiblePickCount = $selectedTickets->filter(fn ($t) => in_array($t->status, [Ticket::STATUS_OPEN, Ticket::STATUS_REOPENED], true) && $user->hasScopedPermission('ticket.pick', $t->project_id))->count();
+        $eligibleCloseCount = $selectedTickets->filter(fn ($t) => $t->status === Ticket::STATUS_REVERIFICATION && $user->hasScopedPermission('ticket.reverify', $t->project_id))->count();
+
         return view('livewire.tickets.ticket-list', [
             'tickets' => $query->paginate(25),
             'projects' => $projects,
             'users' => User::where('is_active', true)->orderBy('name')->get(['id', 'name']),
             'savedFilters' => SavedFilter::where('user_id', $user->id)->where('scope', 'tickets')->get(),
+            'previewTicket' => $previewTicket,
+            'eligiblePickCount' => $eligiblePickCount,
+            'eligibleCloseCount' => $eligibleCloseCount,
         ]);
     }
 }

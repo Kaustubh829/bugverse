@@ -3,16 +3,19 @@
         attachmentId: null,
         tool: 'arrow',
         color: '#EF4444',
+        zoom: 1,
         drawing: false,
         startX: 0,
         startY: 0,
         history: [],
-        img: null,
+        redoStack: [],
         init() {
             window.addEventListener('open-annotator', (e) => {
                 this.attachmentId = e.detail.id;
                 this.open = true;
+                this.zoom = 1;
                 this.history = [];
+                this.redoStack = [];
                 this.$nextTick(() => this.loadImage(e.detail.url));
             });
         },
@@ -22,30 +25,42 @@
             const image = new Image();
             image.crossOrigin = 'anonymous';
             image.onload = () => {
-                const maxW = 900;
+                const maxW = 960;
                 const scale = image.width > maxW ? maxW / image.width : 1;
                 canvas.width = Math.round(image.width * scale);
                 canvas.height = Math.round(image.height * scale);
                 ctx.drawImage(image, 0, 0, canvas.width, canvas.height);
-                this.img = image;
                 this.snapshot();
             };
             image.src = url;
         },
-        snapshot() {
-            const canvas = this.$refs.canvas;
-            this.history.push(canvas.toDataURL('image/png'));
-            if (this.history.length > 25) this.history.shift();
-        },
-        undo() {
-            if (this.history.length <= 1) return;
-            this.history.pop();
-            const prev = this.history[this.history.length - 1];
+        restoreDataUrl(url) {
             const canvas = this.$refs.canvas;
             const ctx = canvas.getContext('2d');
             const im = new Image();
-            im.onload = () => { ctx.clearRect(0, 0, canvas.width, canvas.height); ctx.drawImage(im, 0, 0); };
-            im.src = prev;
+            im.onload = () => {
+                canvas.width = im.width;
+                canvas.height = im.height;
+                ctx.clearRect(0, 0, canvas.width, canvas.height);
+                ctx.drawImage(im, 0, 0);
+            };
+            im.src = url;
+        },
+        snapshot() {
+            this.history.push(this.$refs.canvas.toDataURL('image/png'));
+            if (this.history.length > 30) this.history.shift();
+            this.redoStack = [];
+        },
+        undo() {
+            if (this.history.length <= 1) return;
+            this.redoStack.push(this.history.pop());
+            this.restoreDataUrl(this.history[this.history.length - 1]);
+        },
+        redo() {
+            if (!this.redoStack.length) return;
+            const next = this.redoStack.pop();
+            this.history.push(next);
+            this.restoreDataUrl(next);
         },
         coords(e) {
             const rect = this.$refs.canvas.getBoundingClientRect();
@@ -99,6 +114,11 @@
                 return;
             }
 
+            const rx = Math.min(this.startX, x);
+            const ry = Math.min(this.startY, y);
+            const rw = Math.max(8, Math.abs(x - this.startX));
+            const rh = Math.max(8, Math.abs(y - this.startY));
+
             if (this.tool === 'rect') {
                 ctx.strokeStyle = this.color;
                 ctx.lineWidth = 3;
@@ -119,15 +139,25 @@
                 ctx.lineTo(x - head * Math.cos(angle + Math.PI / 6), y - head * Math.sin(angle + Math.PI / 6));
                 ctx.closePath();
                 ctx.fill();
+            } else if (this.tool === 'redact') {
+                // Irreversible solid blackout redaction
+                ctx.fillStyle = '#09090B';
+                ctx.fillRect(rx, ry, rw, rh);
             } else if (this.tool === 'blur') {
-                const rx = Math.min(this.startX, x);
-                const ry = Math.min(this.startY, y);
-                const rw = Math.max(8, Math.abs(x - this.startX));
-                const rh = Math.max(8, Math.abs(y - this.startY));
-                ctx.save();
-                ctx.filter = 'blur(8px)';
-                ctx.drawImage(canvas, rx, ry, rw, rh, rx, ry, rw, rh);
-                ctx.restore();
+                // Irreversible pixelation
+                const tmp = document.createElement('canvas');
+                tmp.width = Math.max(2, Math.round(rw / 10));
+                tmp.height = Math.max(2, Math.round(rh / 10));
+                const tctx = tmp.getContext('2d');
+                tctx.drawImage(canvas, rx, ry, rw, rh, 0, 0, tmp.width, tmp.height);
+                ctx.imageSmoothingEnabled = false;
+                ctx.drawImage(tmp, 0, 0, tmp.width, tmp.height, rx, ry, rw, rh);
+                ctx.imageSmoothingEnabled = true;
+            } else if (this.tool === 'crop' && rw > 24 && rh > 24) {
+                const cropped = ctx.getImageData(rx, ry, rw, rh);
+                canvas.width = rw;
+                canvas.height = rh;
+                ctx.putImageData(cropped, 0, 0);
             }
             this.snapshot();
         },
@@ -138,30 +168,38 @@
         }
     }"
      x-show="open" x-cloak
-     class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/70">
-    <div class="w-full max-w-4xl bv-card p-4 space-y-3 max-h-[92vh] flex flex-col">
+     class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/75">
+    <div class="w-full max-w-5xl bv-card p-4 space-y-3 max-h-[94vh] flex flex-col">
         <div class="flex flex-wrap items-center justify-between gap-2 border-b border-bv-border pb-2.5">
             <div class="flex flex-wrap items-center gap-1.5 text-xs">
-                <span class="font-semibold text-bv-text mr-2">Annotate Screenshot</span>
-                @foreach(['arrow' => 'Arrow', 'rect' => 'Rectangle', 'highlight' => 'Highlight', 'text' => 'Text', 'blur' => 'Blur PII'] as $tKey => $tLabel)
+                <span class="font-semibold text-bv-text mr-1">Annotator</span>
+                @foreach(['arrow' => 'Arrow', 'rect' => 'Rect', 'highlight' => 'Highlight', 'text' => 'Text', 'redact' => 'Redact', 'blur' => 'Pixelate', 'crop' => 'Crop'] as $tKey => $tLabel)
                     <button type="button" @click="tool = '{{ $tKey }}'"
                             :class="tool === '{{ $tKey }}' ? 'bg-bv-accent text-white' : 'bg-bv-elevated text-bv-text'"
-                            class="px-2.5 py-1 rounded font-medium">{{ $tLabel }}</button>
+                            class="px-2 py-1 rounded font-medium">{{ $tLabel }}</button>
                 @endforeach
                 <input type="color" x-model="color" class="w-7 h-7 rounded border border-bv-border cursor-pointer ml-1" title="Color">
-                <button type="button" @click="undo()" class="bv-btn-secondary py-1 ml-1">Undo</button>
+                <button type="button" @click="undo()" class="bv-btn-secondary py-1 px-2">Undo</button>
+                <button type="button" @click="redo()" class="bv-btn-secondary py-1 px-2">Redo</button>
+                <button type="button" @click="zoom = Math.max(0.5, +(zoom - 0.25).toFixed(2))" class="bv-btn-secondary py-1 px-2">-</button>
+                <span class="font-mono text-[11px] text-bv-muted" x-text="Math.round(zoom * 100) + '%'"></span>
+                <button type="button" @click="zoom = Math.min(2.5, +(zoom + 0.25).toFixed(2))" class="bv-btn-secondary py-1 px-2">+</button>
             </div>
             <div class="flex items-center gap-2">
                 <button type="button" @click="save()" class="bv-btn-primary">Save Annotated Copy</button>
                 <button type="button" @click="open = false" class="bv-btn-secondary">Cancel</button>
             </div>
         </div>
-        <div class="flex-1 overflow-auto flex items-center justify-center bg-zinc-950/80 rounded-lg p-2">
+        <div class="px-3 py-1.5 rounded bg-amber-50/80 dark:bg-amber-950/30 border border-amber-200 dark:border-amber-800/60 text-[11px] text-amber-800 dark:text-amber-200">
+            Redaction and pixelation are irreversible in the saved copy. Note: the original attachment is preserved separately and may still contain unredacted information.
+        </div>
+        <div class="flex-1 overflow-auto flex items-center justify-center bg-zinc-950/85 rounded-lg p-3">
             <canvas x-ref="canvas"
+                    :style="`transform: scale(${zoom}); transform-origin: center center;`"
                     @mousedown="down($event)"
                     @mousemove="move($event)"
                     @mouseup="up($event)"
-                    class="max-w-full cursor-crosshair rounded shadow"></canvas>
+                    class="cursor-crosshair rounded shadow transition-transform duration-100"></canvas>
         </div>
     </div>
 </div>

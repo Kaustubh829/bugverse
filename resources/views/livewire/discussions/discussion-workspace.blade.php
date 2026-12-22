@@ -2,14 +2,38 @@
      x-data="{
          groupId: @entangle('activeGroupId'),
          mobilePane: '{{ $activeGroupId ? 'chat' : 'groups' }}',
+         online: navigator.onLine,
+         sendFailed: false,
+         mentionOpen: false,
          typingUser: null,
          typingTimer: null,
          init() {
+             window.addEventListener('online', () => this.online = true);
+             window.addEventListener('offline', () => this.online = false);
              this.subscribe(this.groupId);
+             this.restoreDraft(this.groupId);
              this.$watch('groupId', (val) => {
                  this.subscribe(val);
+                 this.restoreDraft(val);
                  if (val) this.mobilePane = 'chat';
              });
+         },
+         restoreDraft(id) {
+             if (!id) return;
+             const saved = localStorage.getItem('bv-chat-draft-' + id);
+             if (saved && !$wire.messageBody) {
+                 $wire.set('messageBody', saved, false);
+             }
+         },
+         saveDraft(val) {
+             if (!this.groupId) return;
+             localStorage.setItem('bv-chat-draft-' + this.groupId, val || '');
+         },
+         insertMention(name) {
+             const cur = $wire.messageBody || '';
+             $wire.set('messageBody', cur.replace(/@\w*$/, '@' + name + ' '), false);
+             this.mentionOpen = false;
+             this.$refs.chatInput?.focus();
          },
          subscribe(id) {
              if (!id || !window.Echo) return;
@@ -97,7 +121,13 @@
                             <span class="font-mono text-[11px] font-semibold px-1.5 py-0.5 rounded bg-bv-accent-soft text-bv-accent shrink-0">{{ $activeGroup->project->code }}</span>
                             <h2 class="text-sm font-semibold text-bv-text truncate">{{ $activeGroup->name }}</h2>
                         </div>
-                        <p class="text-[11px] text-bv-subtle">{{ $activeGroup->activeMembers->count() }} members</p>
+                        <p class="text-[11px] text-bv-subtle flex items-center gap-2">
+                            <span>{{ $activeGroup->activeMembers->count() }} members</span>
+                            <span class="inline-flex items-center gap-1" :class="online ? 'text-emerald-600' : 'text-rose-600'">
+                                <span class="w-1.5 h-1.5 rounded-full bg-current"></span>
+                                <span x-text="online ? 'Connected' : 'Offline'"></span>
+                            </span>
+                        </p>
                     </div>
                 </div>
 
@@ -220,8 +250,22 @@
                 <span x-text="typingUser"></span> is typing...
             </div>
 
-            {{-- Composer --}}
-            <form wire:submit="sendMessage" class="p-3 bg-bv-surface border-t border-bv-border space-y-2 shrink-0">
+            {{-- Composer with Mention Autocomplete, Drag-and-Drop & Retry --}}
+            <form @submit.prevent="if (!online) { sendFailed = true; return; } sendFailed = false; localStorage.removeItem('bv-chat-draft-' + groupId); $wire.sendMessage()"
+                  @dragover.prevent
+                  @drop.prevent="if ($event.dataTransfer.files.length) { $wire.uploadMultiple('attachments', $event.dataTransfer.files); }"
+                  class="relative p-3 bg-bv-surface border-t border-bv-border space-y-2 shrink-0">
+                <div x-show="sendFailed" x-cloak class="flex items-center justify-between px-2.5 py-1 rounded bg-rose-50 text-rose-700 text-[11px]">
+                    <span>Connection offline — message queued in draft.</span>
+                    <button type="submit" class="font-semibold underline">Retry</button>
+                </div>
+                <div x-show="mentionOpen" x-cloak class="absolute bottom-16 left-12 w-56 bv-card p-1.5 z-30 shadow-bv-md space-y-0.5 text-xs">
+                    @foreach($activeGroup->activeMembers as $gm)
+                        <button type="button" @click="insertMention('{{ addslashes($gm->user?->name ?? '') }}')" class="w-full text-left px-2 py-1 rounded hover:bg-bv-elevated">
+                            {{ $gm->user?->name }}
+                        </button>
+                    @endforeach
+                </div>
                 @if($replyToId)
                     <div class="flex items-center justify-between px-2.5 py-1 rounded bg-bv-elevated text-[11px] text-bv-muted">
                         <span>Replying to message #{{ $replyToId }}</span>
@@ -233,10 +277,12 @@
                         <i data-lucide="paperclip" class="w-4 h-4"></i>
                         <input wire:model="attachments" type="file" multiple class="hidden">
                     </label>
-                    <input wire:model="messageBody"
+                    <input x-ref="chatInput"
+                           wire:model="messageBody"
+                           @input="saveDraft($event.target.value); mentionOpen = /@\w*$/.test($event.target.value)"
                            @input.debounce.600ms="$wire.notifyTyping()"
                            type="text"
-                           placeholder="Message {{ $activeGroup->name }}... (use #BVX-101 to tag a ticket, @Name to mention)"
+                           placeholder="Message {{ $activeGroup->name }}... (#BVX-101 to tag, @ to mention)"
                            class="bv-input flex-1">
                     <button type="submit" class="bv-btn-primary px-4 py-2">Send</button>
                 </div>
